@@ -1,0 +1,666 @@
+<script lang="ts">
+  import { onMount, onDestroy, createEventDispatcher } from 'svelte';
+  import * as maplibregl from 'maplibre-gl';
+  import * as satellite from 'satellite.js';
+  import 'maplibre-gl/dist/maplibre-gl.css';
+
+  export let planet: 'earth' | 'moon' | 'mars' = 'earth';
+  export let markers: Array<{ lat: number; lon: number; label: string; color?: string }> = [];
+  export let enableTerrain = true;
+  export let enableOrbits = true;
+  export let tleList: Array<{ name: string; line1: string; line2: string }> = [];
+
+  // On-Globe MagNav state
+  export let magnavActive = false;
+  export let magnavPoints: Array<[number, number]> = []; // [lon, lat] A and B
+  export let magnavParticleStep: {
+    true_pos?: [number, number];
+    est_pos?: [number, number];
+    particle_cloud?: Array<[number, number]>;
+  } | null = null;
+
+  // User-dropped Recon Pin
+  export let reconPin: { lat: number; lon: number; label: string } | null = null;
+  let reconMarker: maplibregl.Marker | null = null;
+
+  // Measure Distance mode
+  export let measureActive = false;
+  export let measurePoints: Array<[number, number]> = [];
+
+  // Spectral Detection Targets (Maritime Vessels / Disasters) & Magnetic Heatmap
+  export let detectedTargets: Array<{ lat: number; lon: number; label: string }> = [];
+  export let enableMagHeatmap = false;
+  export let sharpenGlobe = false;
+  let detectionMarkers: maplibregl.Marker[] = [];
+
+  const dispatch = createEventDispatcher();
+
+  let container: HTMLDivElement;
+  let map: maplibregl.Map;
+  let activeMarkers: maplibregl.Marker[] = [];
+  let satInterval: ReturnType<typeof setInterval>;
+
+  const PLANET_SOURCES = {
+    earth: {
+      tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+      maxzoom: 19,
+      skyColor: '#020617',
+      horizonColor: '#0ea5e9',
+      fogColor: '#030712',
+      attribution: 'Esri World Imagery Z19 / AWS Terrain',
+    },
+    moon: {
+      tiles: ['https://cartocdn-gusc.global.ssl.fastly.net/opmbuilder/api/v1/map/named/opm-moon-basemap-v0-1/all/{z}/{x}/{y}.png'],
+      maxzoom: 9,
+      skyColor: '#000000',
+      horizonColor: '#9ca3af',
+      fogColor: '#111827',
+      attribution: 'OpenPlanetaryMap Moon LRO/LOLA',
+    },
+    mars: {
+      tiles: ['https://cartocdn-gusc.global.ssl.fastly.net/opmbuilder/api/v1/map/named/opm-mars-basemap-v0-2/all/{z}/{x}/{y}.png'],
+      maxzoom: 9,
+      skyColor: '#090302',
+      horizonColor: '#f97316',
+      fogColor: '#1f0c05',
+      attribution: 'OpenPlanetaryMap Mars Viking/MOLA',
+    },
+  };
+
+  function buildStyle(p: 'earth' | 'moon' | 'mars'): maplibregl.StyleSpecification {
+    const cfg = PLANET_SOURCES[p];
+    const sources: Record<string, any> = {
+      'planetary-sat': {
+        type: 'raster',
+        tiles: cfg.tiles,
+        tileSize: 256,
+        maxzoom: cfg.maxzoom,
+        attribution: cfg.attribution,
+      },
+    };
+
+    if (p === 'earth') {
+      sources['terrain-dem'] = {
+        type: 'raster-dem',
+        tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'],
+        encoding: 'terrarium',
+        tileSize: 256,
+        maxzoom: 14,
+      };
+    }
+
+    return {
+      version: 8,
+      projection: { type: 'globe' },
+      sky: {
+        'sky-color': cfg.skyColor,
+        'horizon-color': cfg.horizonColor,
+        'fog-color': cfg.fogColor,
+        'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 0.85, 8, 0],
+      },
+      sources,
+      layers: [
+        {
+          id: 'planetary-sat-layer',
+          type: 'raster',
+          source: 'planetary-sat',
+          paint: { 'raster-fade-duration': 150, 'raster-resampling': 'linear' },
+        },
+      ],
+    };
+  }
+
+  function ensureDynamicLayers() {
+    if (!map || !map.isStyleLoaded()) return;
+
+    // 3D Terrain DEM on Earth
+    if (planet === 'earth' && enableTerrain && map.getSource('terrain-dem')) {
+      map.setTerrain({ source: 'terrain-dem', exaggeration: 1.6 });
+    } else {
+      map.setTerrain(null);
+    }
+
+    // Live SGP4 Satellites GeoJSON Source
+    if (!map.getSource('live-satellites')) {
+      map.addSource('live-satellites', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] },
+      });
+      map.addLayer({
+        id: 'live-satellites-glow',
+        type: 'circle',
+        source: 'live-satellites',
+        paint: {
+          'circle-radius': 10,
+          'circle-color': '#22d3ee',
+          'circle-opacity': 0.25,
+        },
+      });
+      map.addLayer({
+        id: 'live-satellites-dot',
+        type: 'circle',
+        source: 'live-satellites',
+        paint: {
+          'circle-radius': 4.5,
+          'circle-color': '#67e8f9',
+          'circle-stroke-width': 1.5,
+          'circle-stroke-color': '#ffffff',
+        },
+      });
+      map.addLayer({
+        id: 'live-satellites-label',
+        type: 'symbol',
+        source: 'live-satellites',
+        layout: {
+          'text-field': ['get', 'name'],
+          'text-size': 10,
+          'text-offset': [0, 1.3],
+          'text-anchor': 'top',
+        },
+        paint: {
+          'text-color': '#67e8f9',
+          'text-halo-color': '#020617',
+          'text-halo-width': 1.5,
+        },
+      });
+    }
+
+    // Crustal Magnetic Anomaly Heatmap Layer (EMAG2 Global Grid approximation)
+    if (!map.getSource('mag-heatmap')) {
+      const magFeatures: any[] = [];
+      for (let la = -60; la <= 70; la += 10) {
+        for (let lo = -180; lo < 180; lo += 15) {
+          const anom = Math.abs(Math.sin((la * 6 * Math.PI) / 180) * Math.cos((lo * 5 * Math.PI) / 180));
+          magFeatures.push({
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [lo, la] },
+            properties: { intensity: anom },
+          });
+        }
+      }
+      map.addSource('mag-heatmap', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: magFeatures },
+      });
+      map.addLayer({
+        id: 'mag-heatmap-layer',
+        type: 'heatmap',
+        source: 'mag-heatmap',
+        layout: { visibility: enableMagHeatmap && planet === 'earth' ? 'visible' : 'none' },
+        paint: {
+          'heatmap-weight': ['get', 'intensity'],
+          'heatmap-intensity': 1.2,
+          'heatmap-radius': 45,
+          'heatmap-opacity': 0.55,
+          'heatmap-color': [
+            'interpolate',
+            ['linear'],
+            ['heatmap-density'],
+            0, 'rgba(0,0,0,0)',
+            0.3, 'rgba(59,130,246,0.4)',
+            0.6, 'rgba(245,158,11,0.65)',
+            1, 'rgba(239,68,68,0.85)',
+          ],
+        },
+      });
+    }
+
+    // On-Globe Measure Distance Layer
+    if (!map.getSource('measure-layer')) {
+      map.addSource('measure-layer', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] },
+      });
+      map.addLayer({
+        id: 'measure-line',
+        type: 'line',
+        source: 'measure-layer',
+        filter: ['==', '$type', 'LineString'],
+        paint: { 'line-color': '#38bdf8', 'line-width': 2.5 },
+      });
+      map.addLayer({
+        id: 'measure-pts',
+        type: 'circle',
+        source: 'measure-layer',
+        filter: ['==', '$type', 'Point'],
+        paint: { 'circle-radius': 5, 'circle-color': '#38bdf8', 'circle-stroke-width': 1.5, 'circle-stroke-color': '#fff' },
+      });
+    }
+
+    // On-Globe MagNav Layer
+    if (!map.getSource('magnav-layer')) {
+      map.addSource('magnav-layer', {
+        type: 'geojson',
+        data: { type: 'FeatureCollection', features: [] },
+      });
+      map.addLayer({
+        id: 'magnav-line',
+        type: 'line',
+        source: 'magnav-layer',
+        filter: ['==', '$type', 'LineString'],
+        paint: {
+          'line-color': '#f59e0b',
+          'line-width': 2.5,
+          'line-dasharray': [2, 2],
+        },
+      });
+      map.addLayer({
+        id: 'magnav-points',
+        type: 'circle',
+        source: 'magnav-layer',
+        filter: ['==', '$type', 'Point'],
+        paint: {
+          'circle-radius': ['get', 'radius'],
+          'circle-color': ['get', 'color'],
+          'circle-opacity': ['get', 'opacity'],
+        },
+      });
+    }
+  }
+
+  function updateSatellites() {
+    if (!map || !map.getSource('live-satellites')) return;
+    if (planet !== 'earth' || !enableOrbits || !tleList.length) {
+      (map.getSource('live-satellites') as maplibregl.GeoJSONSource).setData({
+        type: 'FeatureCollection',
+        features: [],
+      });
+      return;
+    }
+
+    const now = new Date();
+    const gmst = satellite.gstime(now);
+    const features: any[] = [];
+
+    for (const sat of tleList) {
+      try {
+        const satrec = satellite.twoline2satrec(sat.line1, sat.line2);
+        const posVel = satellite.propagate(satrec, now);
+        if (posVel && posVel.position && typeof posVel.position !== 'boolean') {
+          const gd = satellite.eciToGeodetic(posVel.position, gmst);
+          const lon = satellite.degreesLong(gd.longitude);
+          const lat = satellite.degreesLat(gd.latitude);
+          features.push({
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [lon, lat] },
+            properties: { name: sat.name, alt: Math.round(gd.height) },
+          });
+        }
+      } catch {
+        // Ignore propagation edge cases
+      }
+    }
+
+    (map.getSource('live-satellites') as maplibregl.GeoJSONSource).setData({
+      type: 'FeatureCollection',
+      features,
+    });
+  }
+
+  function updateMagNavGeoJSON() {
+    if (!map || !map.getSource('magnav-layer')) return;
+    const features: any[] = [];
+
+    if (magnavPoints.length === 2) {
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates: magnavPoints },
+        properties: {},
+      });
+    }
+    for (const pt of magnavPoints) {
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: pt },
+        properties: { radius: 6, color: '#22d3ee', opacity: 0.95 },
+      });
+    }
+
+    if (magnavPoints.length === 2 && magnavParticleStep) {
+      const [lonA, latA] = magnavPoints[0];
+      const [lonB, latB] = magnavPoints[1];
+      const mapCoord = (x: number, y: number): [number, number] => [
+        lonA + (lonB - lonA) * (x / 100.0),
+        latA + (latB - latA) * (y / 100.0),
+      ];
+
+      if (magnavParticleStep.particle_cloud) {
+        for (const p of magnavParticleStep.particle_cloud) {
+          features.push({
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: mapCoord(p[0], p[1]) },
+            properties: { radius: 2.5, color: '#fbbf24', opacity: 0.55 },
+          });
+        }
+      }
+      if (magnavParticleStep.true_pos) {
+        features.push({
+          type: 'Feature',
+          geometry: {
+            type: 'Point',
+            coordinates: mapCoord(magnavParticleStep.true_pos[0], magnavParticleStep.true_pos[1]),
+          },
+          properties: { radius: 5.5, color: '#38bdf8', opacity: 1.0 },
+        });
+      }
+      if (magnavParticleStep.est_pos) {
+        features.push({
+          type: 'Feature',
+          geometry: {
+            type: 'Point',
+            coordinates: mapCoord(magnavParticleStep.est_pos[0], magnavParticleStep.est_pos[1]),
+          },
+          properties: { radius: 7.0, color: '#10b981', opacity: 0.9 },
+        });
+      }
+    }
+
+    (map.getSource('magnav-layer') as maplibregl.GeoJSONSource).setData({
+      type: 'FeatureCollection',
+      features,
+    });
+  }
+
+  export function getCameraState(): { lat: number; lon: number; zoom: number } {
+    if (!map) return { lat: 18.97, lon: 72.82, zoom: 2.85 };
+    const c = map.getCenter();
+    return {
+      lat: Number(c.lat.toFixed(5)),
+      lon: Number(c.lng.toFixed(5)),
+      zoom: Number(map.getZoom().toFixed(2)),
+    };
+  }
+
+  export function flyToTarget(lat: number, lon: number, zoom = 6.5, pitch = 45) {
+    if (!map) return;
+    map.flyTo({
+      center: [lon, lat],
+      zoom,
+      pitch,
+      duration: 1500,
+      essential: true,
+    });
+  }
+
+  export function projectEnhancedOnGlobe(
+    dataUrl: string,
+    coordinates: [[number, number], [number, number], [number, number], [number, number]],
+    borderColor = '#22d3ee'
+  ) {
+    if (!map) return;
+    const apply = () => {
+      // Switch to mercator projection when projecting high-res image overlays so WebGL renders pixel-perfectly
+      if (map.getZoom() >= 6) {
+        try { map.setProjection({ type: 'mercator' }); } catch {}
+      }
+      if (map.getLayer('enhanced-border-layer')) map.removeLayer('enhanced-border-layer');
+      if (map.getSource('enhanced-border')) map.removeSource('enhanced-border');
+      if (map.getLayer('enhanced-overlay-layer')) map.removeLayer('enhanced-overlay-layer');
+      if (map.getSource('enhanced-overlay')) map.removeSource('enhanced-overlay');
+
+      map.addSource('enhanced-overlay', {
+        type: 'image',
+        url: dataUrl,
+        coordinates,
+      });
+      map.addLayer({
+        id: 'enhanced-overlay-layer',
+        type: 'raster',
+        source: 'enhanced-overlay',
+        paint: {
+          'raster-opacity': 1.0,
+          'raster-fade-duration': 150,
+          'raster-resampling': 'linear',
+        },
+      });
+
+      const ring = [...coordinates, coordinates[0]];
+      map.addSource('enhanced-border', {
+        type: 'geojson',
+        data: {
+          type: 'Feature',
+          geometry: { type: 'LineString', coordinates: ring },
+          properties: {},
+        },
+      });
+      map.addLayer({
+        id: 'enhanced-border-layer',
+        type: 'line',
+        source: 'enhanced-border',
+        paint: {
+          'line-color': borderColor,
+          'line-width': 2.5,
+          'line-opacity': 0.95,
+        },
+      });
+    };
+
+    if (map.isStyleLoaded()) {
+      apply();
+    } else {
+      map.once('styledata', apply);
+    }
+  }
+
+  export function clearEnhancedOverlay() {
+    if (!map) return;
+    try { map.setProjection({ type: 'globe' }); } catch {}
+    if (map.getLayer('enhanced-border-layer')) map.removeLayer('enhanced-border-layer');
+    if (map.getSource('enhanced-border')) map.removeSource('enhanced-border');
+    if (map.getLayer('enhanced-overlay-layer')) map.removeLayer('enhanced-overlay-layer');
+    if (map.getSource('enhanced-overlay')) map.removeSource('enhanced-overlay');
+  }
+
+  function renderMarkers() {
+    if (!map) return;
+    activeMarkers.forEach((m) => m.remove());
+    activeMarkers = [];
+
+    for (const item of markers) {
+      const el = document.createElement('div');
+      el.className = 'relative flex items-center justify-center cursor-pointer group';
+      el.innerHTML = `
+        <span class="absolute w-5 h-5 rounded-full animate-ping opacity-35" style="background-color: ${item.color || '#22d3ee'}"></span>
+        <span class="w-2.5 h-2.5 rounded-full border border-white shadow-lg" style="background-color: ${item.color || '#22d3ee'}"></span>
+        <span class="absolute left-4 px-1.5 py-0.5 rounded bg-gray-950/90 border border-white/15 text-[9px] font-mono text-white whitespace-nowrap opacity-80 group-hover:opacity-100 pointer-events-none">
+          ${item.label}
+        </span>
+      `;
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        flyToTarget(item.lat, item.lon, planet === 'earth' ? 10.5 : 4.5);
+        dispatch('selectMarker', item);
+      });
+
+      const marker = new maplibregl.Marker({ element: el })
+        .setLngLat([item.lon, item.lat])
+        .addTo(map);
+      activeMarkers.push(marker);
+    }
+  }
+
+  $: if (map && planet) {
+    map.setStyle(buildStyle(planet));
+    map.once('styledata', () => {
+      ensureDynamicLayers();
+      renderMarkers();
+      updateSatellites();
+      updateMagNavGeoJSON();
+    });
+  }
+
+  $: if (map && (enableTerrain !== undefined || enableOrbits !== undefined || enableMagHeatmap !== undefined || tleList)) {
+    ensureDynamicLayers();
+    if (map.getLayer('mag-heatmap-layer')) {
+      map.setLayoutProperty(
+        'mag-heatmap-layer',
+        'visibility',
+        enableMagHeatmap && planet === 'earth' ? 'visible' : 'none'
+      );
+    }
+    updateSatellites();
+  }
+
+  $: if (map && detectedTargets) {
+    detectionMarkers.forEach((m) => m.remove());
+    detectionMarkers = [];
+    for (const d of detectedTargets) {
+      const el = document.createElement('div');
+      el.className = 'relative flex items-center justify-center pointer-events-none';
+      el.innerHTML = `
+        <span class="absolute w-6 h-6 rounded-full bg-rose-500 animate-ping opacity-55"></span>
+        <span class="w-3 h-3 rounded-full bg-rose-500 border border-white shadow-[0_0_10px_#f43f5e]"></span>
+        <span class="absolute left-4 px-1.5 py-0.5 rounded bg-rose-950/90 border border-rose-400/50 text-[9px] font-mono text-rose-200 whitespace-nowrap">${d.label}</span>
+      `;
+      const m = new maplibregl.Marker({ element: el }).setLngLat([d.lon, d.lat]).addTo(map);
+      detectionMarkers.push(m);
+    }
+  }
+
+  function updateMeasureGeoJSON() {
+    if (!map || !map.getSource('measure-layer')) return;
+    const features: any[] = [];
+    if (measurePoints.length === 2) {
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates: measurePoints },
+        properties: {},
+      });
+    }
+    for (const pt of measurePoints) {
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: pt },
+        properties: {},
+      });
+    }
+    (map.getSource('measure-layer') as maplibregl.GeoJSONSource).setData({
+      type: 'FeatureCollection',
+      features,
+    });
+  }
+
+  $: if (map && measurePoints) {
+    updateMeasureGeoJSON();
+  }
+
+  $: if (map && (magnavPoints || magnavParticleStep)) {
+    updateMagNavGeoJSON();
+  }
+
+  $: if (map && markers) {
+    renderMarkers();
+  }
+
+  $: if (map) {
+    if (reconMarker) {
+      reconMarker.remove();
+      reconMarker = null;
+    }
+    if (reconPin) {
+      const el = document.createElement('div');
+      el.className = 'relative flex items-center justify-center pointer-events-none';
+      el.innerHTML = `
+        <span class="absolute w-7 h-7 rounded-full border-2 border-cyan-400 animate-ping opacity-60"></span>
+        <span class="w-3.5 h-3.5 rounded-full bg-cyan-400 border-2 border-white shadow-[0_0_12px_#22d3ee]"></span>
+        <span class="absolute left-5 px-2 py-0.5 rounded bg-cyan-950/90 border border-cyan-400/50 text-[10px] font-mono text-cyan-200 whitespace-nowrap">
+          📌 ${reconPin.label} (${reconPin.lat.toFixed(2)}°, ${reconPin.lon.toFixed(2)}°)
+        </span>
+      `;
+      reconMarker = new maplibregl.Marker({ element: el })
+        .setLngLat([reconPin.lon, reconPin.lat])
+        .addTo(map);
+    }
+  }
+
+  onMount(() => {
+    map = new maplibregl.Map({
+      container,
+      style: buildStyle(planet),
+      center: [72.82, 18.97],
+      zoom: 2.85,
+      maxZoom: 21,
+      pitch: 22,
+      maxPitch: 80,
+      canvasContextAttributes: { preserveDrawingBuffer: true },
+    });
+
+    map.on('load', () => {
+      ensureDynamicLayers();
+      renderMarkers();
+      updateSatellites();
+    });
+
+    map.on('click', (e) => {
+      if (measureActive) {
+        dispatch('measureClick', { lat: e.lngLat.lat, lon: e.lngLat.lng });
+      } else if (magnavActive && planet === 'earth') {
+        dispatch('mapClick', { lat: e.lngLat.lat, lon: e.lngLat.lng });
+      } else {
+        dispatch('dropPin', { lat: e.lngLat.lat, lon: e.lngLat.lng });
+      }
+    });
+
+    map.on('mousemove', (e) => {
+      dispatch('telemetry', {
+        lat: e.lngLat.lat.toFixed(4),
+        lon: e.lngLat.lng.toFixed(4),
+        zoom: map.getZoom().toFixed(2),
+      });
+    });
+
+    map.on('moveend', () => {
+      const center = map.getCenter();
+      const bounds = map.getBounds();
+      dispatch('viewport', {
+        lat: Number(center.lat.toFixed(4)),
+        lon: Number(center.lng.toFixed(4)),
+        zoom: Number(map.getZoom().toFixed(2)),
+        bbox: [
+          Number(bounds.getWest().toFixed(4)),
+          Number(bounds.getSouth().toFixed(4)),
+          Number(bounds.getEast().toFixed(4)),
+          Number(bounds.getNorth().toFixed(4)),
+        ],
+      });
+    });
+
+    satInterval = setInterval(updateSatellites, 1000);
+  });
+
+  onDestroy(() => {
+    if (satInterval) clearInterval(satInterval);
+    activeMarkers.forEach((m) => m.remove());
+    if (map) map.remove();
+  });
+</script>
+
+<div class="relative w-full h-full bg-[#020617] overflow-hidden">
+  <!-- SVG Convolution Unsharp Filter for Instant On-Globe Sharpening -->
+  <svg class="hidden" width="0" height="0">
+    <defs>
+      <filter id="chakrasat-sharpen">
+        <feConvolveMatrix
+          order="3"
+          preserveAlpha="true"
+          kernelMatrix="0 -1 0 -1 5.2 -1 0 -1 0"
+        />
+      </filter>
+    </defs>
+  </svg>
+  <!-- Subtle Deep-Space Starfield Backdrop -->
+  <div class="absolute inset-0 pointer-events-none opacity-45" style="background-image: radial-gradient(1px 1px at 15% 25%, #fff 100%, transparent), radial-gradient(1.5px 1.5px at 72% 18%, #67e8f9 100%, transparent), radial-gradient(1px 1px at 85% 65%, #fff 100%, transparent), radial-gradient(1px 1px at 32% 78%, #93c5fd 100%, transparent), radial-gradient(1.5px 1.5px at 48% 12%, #fff 100%, transparent), radial-gradient(1px 1px at 90% 30%, #fbbf24 100%, transparent); background-size: 320px 320px;"></div>
+  <div
+    bind:this={container}
+    class="relative w-full h-full transition-all duration-300 {magnavActive || measureActive ? 'cursor-crosshair' : ''}"
+    style={sharpenGlobe ? 'filter: url(#chakrasat-sharpen) contrast(1.12) saturate(1.12);' : ''}
+  ></div>
+</div>
+
+<style>
+  :global(.maplibregl-ctrl-bottom-right),
+  :global(.maplibregl-ctrl-bottom-left) {
+    opacity: 0.4;
+    font-size: 9px;
+  }
+</style>

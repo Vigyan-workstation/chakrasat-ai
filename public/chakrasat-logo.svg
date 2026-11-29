@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#0e7490" stop-opacity="0.45"/>
+      <stop offset="65%" stop-color="#020617" stop-opacity="0.98"/>
+      <stop offset="100%" stop-color="#020617" stop-opacity="1"/>
+    </radialGradient>
+    <linearGradient id="chakraGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#67e8f9"/>
+      <stop offset="50%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </linearGradient>
+    <linearGradient id="accentGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#fbbf24"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Deep Space Rounded Square Base -->
+  <rect width="512" height="512" rx="112" fill="url(#bgGlow)"/>
+  <rect x="12" y="12" width="488" height="488" rx="102" stroke="#22d3ee" stroke-opacity="0.22" stroke-width="3"/>
+
+  <!-- Outer Dashed Telemetry Ring -->
+  <circle cx="256" cy="256" r="190" stroke="#22d3ee" stroke-opacity="0.28" stroke-width="3" stroke-dasharray="14 10"/>
+
+  <!-- 8-Spoke Sudarshan Chakra Blades -->
+  <g stroke="url(#chakraGrad)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M256 54 L274 104 L256 122 L238 104 Z" fill="#22d3ee" fill-opacity="0.25"/>
+    <path d="M256 458 L274 408 L256 390 L238 408 Z" fill="#22d3ee" fill-opacity="0.25"/>
+    <path d="M54 256 L104 238 L122 256 L104 274 Z" fill="#22d3ee" fill-opacity="0.25"/>
+    <path d="M458 256 L408 238 L390 256 L408 274 Z" fill="#22d3ee" fill-opacity="0.25"/>
+    <path d="M113 113 L161 136 L161 161 L136 161 Z" fill="#22d3ee" fill-opacity="0.2"/>
+    <path d="M399 399 L351 376 L351 351 L376 351 Z" fill="#22d3ee" fill-opacity="0.2"/>
+    <path d="M399 113 L376 161 L351 161 L351 136 Z" fill="#22d3ee" fill-opacity="0.2"/>
+    <path d="M113 399 L136 351 L161 351 L161 376 Z" fill="#22d3ee" fill-opacity="0.2"/>
+  </g>
+
+  <!-- Main Chakra Ring -->
+  <circle cx="256" cy="256" r="126" stroke="url(#chakraGrad)" stroke-width="10"/>
+
+  <!-- Tilted Elliptical Satellite Orbit -->
+  <ellipse cx="256" cy="256" rx="196" ry="64" transform="rotate(-28 256 256)" stroke="url(#accentGrad)" stroke-width="6" stroke-opacity="0.9"/>
+
+  <!-- Orbiting Satellite Node -->
+  <circle cx="408" cy="175" r="15" fill="#fbbf24" stroke="#020617" stroke-width="4"/>
+
+  <!-- Core Planet Sphere -->
+  <circle cx="256" cy="256" r="64" fill="#082f49" stroke="#67e8f9" stroke-width="5"/>
+  <path d="M210 245 Q256 218 302 245" stroke="#38bdf8" stroke-width="4" stroke-opacity="0.6" fill="none"/>
+  <path d="M212 272 Q256 296 300 272" stroke="#38bdf8" stroke-width="4" stroke-opacity="0.6" fill="none"/>
+  <circle cx="256" cy="256" r="10" fill="#67e8f9"/>
+</svg>

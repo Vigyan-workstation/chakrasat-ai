@@ -1,0 +1,17 @@
+[project]
+name = "chakrasat-core"
+version = "0.1.0"
+description = "Python sidecar for ChakraSat AI: STAC satellite ingestion, MagNav particle filter, and local Molmo2/Gemma4 AI bridge"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=1.26.0",
+    "pystac-client>=0.8.0",
+    "planetary-computer>=1.0.0",
+    "requests>=2.31.0",
+    "huggingface-hub>=2.5.0",
+    "duckdb>=2.0.1",
+    "pillow>=13.0.0",
+    "opencv-python-headless>=5.1.0.95",
+    "qrcode>=8.2",
+    "scikit-learn>=1.9.1",
+]
