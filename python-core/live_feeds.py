@@ -224,9 +224,59 @@ def fetch_geocode(query: str) -> dict:
         return {"status": "error", "error": str(e), "results": []}
 
 
+def fetch_horizons(body: str = "499") -> dict:
+    # Map planet names to JPL NAIF IDs
+    naif_map = {
+        "mercury": "199", "venus": "299", "earth": "399", "moon": "301",
+        "mars": "499", "ceres": "2000001", "vesta": "2000004",
+        "jupiter": "599", "io": "501", "europa": "502", "ganymede": "503",
+        "saturn": "699", "titan": "606", "uranus": "799", "neptune": "899",
+    }
+    cmd_id = naif_map.get(body.lower().strip(), body.strip() or "499")
+    now = datetime.datetime.now(datetime.timezone.utc)
+    start = now.strftime("%Y-%m-%d %H:%M")
+    stop = (now + datetime.timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M")
+    try:
+        r = requests.get(
+            "https://ssd.jpl.nasa.gov/api/horizons.api",
+            params={
+                "format": "json",
+                "COMMAND": f"'{cmd_id}'",
+                "OBJ_DATA": "NO",
+                "MAKE_EPHEM": "YES",
+                "EPHEM_TYPE": "VECTORS",
+                "CENTER": "'500@399'",  # Geocentric (relative to Earth)
+                "START_TIME": f"'{start}'",
+                "STOP_TIME": f"'{stop}'",
+                "STEP_SIZE": "'5m'",
+                "OUT_UNITS": "'AU-D'",
+            },
+            timeout=10,
+        )
+        r.raise_for_status()
+        res_txt = r.json().get("result", "")
+        import re
+        m = re.search(r"RG\s*=\s*([0-9.E+-]+)\s+RR\s*=\s*([0-9.E+-]+)", res_txt)
+        dist_au = round(float(m.group(1)), 5) if m else None
+        range_rate_au_d = float(m.group(2)) if m else None
+        speed_km_s = round(abs(range_rate_au_d) * 149597870.7 / 86400.0, 2) if range_rate_au_d is not None else None
+        light_min = round((dist_au * 499.00478) / 60.0, 2) if dist_au is not None else None
+        return {
+            "status": "ok",
+            "body": body,
+            "naif_id": cmd_id,
+            "earth_dist_au": dist_au,
+            "light_time_min": light_min,
+            "range_rate_km_s": speed_km_s,
+            "timestamp_utc": start,
+        }
+    except Exception as e:
+        return {"status": "error", "error": str(e)}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--feed", choices=["planes", "earthquakes", "aurora", "eonet", "asteroids", "pin_env", "geocode"], required=True)
+    parser.add_argument("--feed", choices=["planes", "earthquakes", "aurora", "eonet", "asteroids", "pin_env", "geocode", "horizons"], required=True)
     parser.add_argument("--lat", type=float, default=18.97)
     parser.add_argument("--lon", type=float, default=72.82)
     parser.add_argument("--extra", type=str, default="")
@@ -246,3 +296,5 @@ if __name__ == "__main__":
         print(json.dumps(fetch_pin_env(args.lat, args.lon)))
     elif args.feed == "geocode":
         print(json.dumps(fetch_geocode(args.extra)))
+    elif args.feed == "horizons":
+        print(json.dumps(fetch_horizons(args.extra or "mars")))

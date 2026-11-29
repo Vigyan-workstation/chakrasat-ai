@@ -12,7 +12,7 @@ import requests
 from stac_fetcher import search_earth_stac
 from enhancer import enhance_tile_at
 from llama_manager import check_health, find_gguf_models, start_llama_server
-from live_feeds import fetch_asteroids, fetch_pin_env
+from live_feeds import fetch_asteroids, fetch_horizons, fetch_pin_env
 
 DB_PATH = Path.home() / ".local" / "share" / "chakrasat-ai" / "chakrasat_spatial.duckdb"
 LLAMA_SERVER_URL = "http://127.0.0.1:8080/v1/chat/completions"
@@ -248,10 +248,16 @@ def run_map_rag(lat: float, lon: float, planet: str, query: str, mode: str = "ge
     )
 
     astro_summary = ""
-    if any(w in query.lower() for w in ["asteroid", "comet", "neo", "close approach", "exoplanet", "space"]):
+    if any(w in query.lower() for w in ["asteroid", "comet", "neo", "close approach", "exoplanet", "space", "distance", "ephemeris", "orbit", "au", "light"]):
         ast = fetch_asteroids(limit=4)
+        parts = []
         if ast.get("asteroids"):
-            astro_summary = "LIVE JPL NEOs: " + "; ".join([f"{a['name']} ({a['date']}, {a['dist_ld']} LD, {a['v_km_s']} km/s)" for a in ast["asteroids"]])
+            parts.append("LIVE JPL NEOs: " + "; ".join([f"{a['name']} ({a['date']}, {a['dist_ld']} LD, {a['v_km_s']} km/s)" for a in ast["asteroids"]]))
+        if target_planet != "earth":
+            hz = fetch_horizons(target_planet)
+            if hz.get("earth_dist_au"):
+                parts.append(f"JPL HORIZONS ({target_planet.upper()}): {hz['earth_dist_au']} AU from Earth | Light-time: {hz['light_time_min']} min | Range-rate: {hz['range_rate_km_s']} km/s")
+        astro_summary = "\n".join(parts)
 
     rag_context = (
         f"BODY: {target_planet.upper()} | PIN COORDS: ({target_lat:.5f}°, {target_lon:.5f}°)\n"

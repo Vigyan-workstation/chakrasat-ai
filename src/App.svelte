@@ -3,6 +3,7 @@
   import { onMount, onDestroy } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import SatelliteGlobe from './lib/SatelliteGlobe.svelte';
+  import SolarSystemOrrery from './lib/SolarSystemOrrery.svelte';
   import ChakraLogo from './lib/ChakraLogo.svelte';
   import { buildGeoJsonCollection } from './lib/geoExport';
   import {
@@ -40,6 +41,7 @@
   type PlanetId = 'earth' | 'moon' | 'mars' | 'mercury' | 'venus' | 'ceres' | 'vesta' | 'europa' | 'ganymede' | 'io' | 'titan';
   let globeRef: SatelliteGlobe;
   let activePlanet: PlanetId = 'earth';
+  let orreryMode = false;
   let planetMenuOpen = false;
   let feedsMenuOpen = false;
   let feedsLoading = false;
@@ -678,35 +680,44 @@
 </script>
 
 <div class="relative h-screen w-screen bg-[#020617] text-gray-100 overflow-hidden select-none">
-  <SatelliteGlobe
-    bind:this={globeRef}
-    planet={activePlanet}
-    markers={globeMarkers}
-    {enableTerrain}
-    {enableOrbits}
-    {tleList}
-    {livePlanes}
-    {liveQuakes}
-    {liveAurora}
-    {eonetEvents}
-    {bookmarks}
-    {showTerminator}
-    {reconPin}
-    {measureActive}
-    {measurePoints}
-    {detectedTargets}
-    on:dropPin={handleDropPin}
-    on:measureClick={handleMeasureClick}
-    on:telemetry={(e) => { cursorLat = e.detail.lat; cursorLon = e.detail.lon; currentZoom = e.detail.zoom; }}
-    on:viewport={(e) => { centerLat = e.detail.lat; centerLon = e.detail.lon; }}
-  />
+  {#if orreryMode}
+    <SolarSystemOrrery
+      on:selectBody={(e) => {
+        orreryMode = false;
+        switchPlanet(e.detail.planet);
+      }}
+    />
+  {:else}
+    <SatelliteGlobe
+      bind:this={globeRef}
+      planet={activePlanet}
+      markers={globeMarkers}
+      {enableTerrain}
+      {enableOrbits}
+      {tleList}
+      {livePlanes}
+      {liveQuakes}
+      {liveAurora}
+      {eonetEvents}
+      {bookmarks}
+      {showTerminator}
+      {reconPin}
+      {measureActive}
+      {measurePoints}
+      {detectedTargets}
+      on:dropPin={handleDropPin}
+      on:measureClick={handleMeasureClick}
+      on:telemetry={(e) => { cursorLat = e.detail.lat; cursorLon = e.detail.lon; currentZoom = e.detail.zoom; }}
+      on:viewport={(e) => { centerLat = e.detail.lat; centerLon = e.detail.lon; }}
+    />
 
-  <!-- CENTER TARGET RETICLE -->
-  <div class="absolute inset-0 pointer-events-none flex items-center justify-center z-10">
-    <div class="w-10 h-10 border {enhancedActive ? 'border-cyan-400/80 shadow-[0_0_20px_rgba(34,211,238,0.5)]' : 'border-cyan-400/20'} rounded-full flex items-center justify-center transition">
-      <div class="w-1.5 h-1.5 bg-cyan-400/60 rounded-full"></div>
+    <!-- CENTER TARGET RETICLE -->
+    <div class="absolute inset-0 pointer-events-none flex items-center justify-center z-10">
+      <div class="w-10 h-10 border {enhancedActive ? 'border-cyan-400/80 shadow-[0_0_20px_rgba(34,211,238,0.5)]' : 'border-cyan-400/20'} rounded-full flex items-center justify-center transition">
+        <div class="w-1.5 h-1.5 bg-cyan-400/60 rounded-full"></div>
+      </div>
     </div>
-  </div>
+  {/if}
 
   <!-- TOP TELEMETRY & CONTROLS BAR -->
   <header class="absolute top-3 left-3 right-3 h-11 rounded-full bg-gray-950/95 border border-white/10 px-4 flex items-center justify-between shadow-2xl z-20">
@@ -727,35 +738,54 @@
       </button>
     </div>
 
-    <!-- PLANETARY SELECTOR DROPDOWN (11 Solar System Bodies) -->
-    <div class="relative shrink-0">
+    <!-- UNIFIED SOLAR SYSTEM & PLANETARY SELECTOR -->
+    <div class="flex items-center gap-1.5 shrink-0">
       <button
-        on:click={() => { planetMenuOpen = !planetMenuOpen; feedsMenuOpen = false; scanMenuOpen = false; }}
-        class="px-3.5 py-1 rounded-full bg-black/60 hover:bg-black/80 border border-cyan-400/35 text-[11px] font-mono text-cyan-200 flex items-center gap-2 transition whitespace-nowrap"
+        on:click={() => { orreryMode = !orreryMode; planetMenuOpen = false; feedsMenuOpen = false; scanMenuOpen = false; }}
+        class="px-3 py-1 rounded-full border text-[11px] font-mono flex items-center gap-1.5 transition whitespace-nowrap {orreryMode
+          ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+          : 'bg-black/50 hover:bg-black/75 border-white/15 text-gray-300 hover:text-white'}"
+        title="Unified 3D Solar System Orrery (Real-time Ephemerides)"
       >
-        <Globe class="w-3.5 h-3.5 text-cyan-400" />
-        <span>{PLANET_LIST.find((p) => p.id === activePlanet)?.label || 'Earth'}</span>
-        <span class="text-[9px] text-gray-400">▾</span>
+        <Orbit class="w-3.5 h-3.5 text-amber-400" />
+        <span>{orreryMode ? 'SURFACE GLOBE' : 'SOLAR SYSTEM'}</span>
       </button>
 
-      {#if planetMenuOpen}
-        <div class="absolute left-1/2 -translate-x-1/2 mt-2 w-56 rounded-xl bg-gray-950/95 border border-white/15 p-1.5 shadow-2xl grid grid-cols-1 gap-0.5 text-[11px] font-mono z-40 max-h-80 overflow-y-auto">
-          {#each PLANET_LIST as p}
-            <button
-              on:click={() => switchPlanet(p.id)}
-              class="px-2.5 py-1.5 rounded-lg text-left flex items-center justify-between transition {activePlanet === p.id ? 'bg-cyan-500/25 text-cyan-200' : 'hover:bg-white/10 text-gray-300'}"
-            >
-              <span>{p.label}</span>
-              <span class="text-[9px] text-gray-400">{p.tag}</span>
-            </button>
-          {/each}
+      {#if !orreryMode}
+        <div class="relative">
+          <button
+            on:click={() => { planetMenuOpen = !planetMenuOpen; feedsMenuOpen = false; scanMenuOpen = false; }}
+            class="px-3 py-1 rounded-full bg-black/60 hover:bg-black/80 border border-cyan-400/35 text-[11px] font-mono text-cyan-200 flex items-center gap-2 transition whitespace-nowrap"
+          >
+            <Globe class="w-3.5 h-3.5 text-cyan-400" />
+            <span>{PLANET_LIST.find((p) => p.id === activePlanet)?.label || 'Earth'}</span>
+            <span class="px-1.5 py-0.2 rounded text-[8px] {activePlanet === 'earth' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/10 text-gray-300'}">
+              {activePlanet === 'earth' ? 'LIVE' : 'MOSAIC'}
+            </span>
+            <span class="text-[9px] text-gray-400">▾</span>
+          </button>
+
+          {#if planetMenuOpen}
+            <div class="absolute left-1/2 -translate-x-1/2 mt-2 w-56 rounded-xl bg-gray-950/95 border border-white/15 p-1.5 shadow-2xl grid grid-cols-1 gap-0.5 text-[11px] font-mono z-40 max-h-80 overflow-y-auto">
+              {#each PLANET_LIST as p}
+                <button
+                  on:click={() => switchPlanet(p.id)}
+                  class="px-2.5 py-1.5 rounded-lg text-left flex items-center justify-between transition {activePlanet === p.id ? 'bg-cyan-500/25 text-cyan-200' : 'hover:bg-white/10 text-gray-300'}"
+                >
+                  <span>{p.label}</span>
+                  <span class="text-[9px] text-gray-400">{p.tag}</span>
+                </button>
+              {/each}
+            </div>
+          {/if}
         </div>
       {/if}
     </div>
 
     <!-- TOP RIGHT ACTION PILLS -->
     <div class="flex items-center gap-1 text-[10px] font-mono shrink-0">
-      <button
+      {#if !orreryMode}
+        <button
         on:click={triggerEnhancer}
         disabled={enhanceLoading}
         class="px-2.5 py-1 rounded-full border transition flex items-center gap-1 whitespace-nowrap {enhancedActive
@@ -885,6 +915,8 @@
           </div>
         {/if}
       </div>
+
+      {/if}
 
       <button
         on:click={() => { showVaultModal = !showVaultModal; if (showVaultModal) refreshVault(); }}
