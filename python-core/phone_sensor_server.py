@@ -65,7 +65,20 @@ MOBILE_HTML = """<!DOCTYPE html>
       }).catch(()=>{});
     }
 
-    function startSensors() {
+    let sensorsStarted = false;
+    async function startSensors() {
+      if (sensorsStarted) return;
+      sensorsStarted = true;
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        try {
+          const perm = await DeviceOrientationEvent.requestPermission();
+          if (perm !== 'granted') {
+            document.getElementById('status').innerText = 'Sensor permission denied.';
+            sensorsStarted = false;
+            return;
+          }
+        } catch (err) {}
+      }
       document.getElementById('status').innerText = 'Streaming live to ChakraSat AI...';
       window.addEventListener('deviceorientation', (e) => {
         if (e.alpha !== null) heading = 360 - e.alpha;
@@ -79,7 +92,7 @@ MOBILE_HTML = """<!DOCTYPE html>
         } catch (err) {}
       }
       // Fallback using DeviceOrientation compass estimation
-      window.addEventListener('deviceorientation', (e) => {
+      window.addEventListener('deviceorientation', () => {
         const rad = (heading * Math.PI) / 180;
         sendReading(42 * Math.cos(rad), 42 * Math.sin(rad), -24.0);
       });
@@ -135,9 +148,14 @@ class SensorHandler(BaseHTTPRequestHandler):
                     "heading": round(float(data.get("heading", 0)), 1),
                     "source": "phone_live",
                 })
-            except Exception:
-                pass
-            self.send_response(200)
+                self.send_response(200)
+                self.end_headers()
+            except Exception as exc:
+                self.send_response(400)
+                self.end_headers()
+                self.wfile.write(json.dumps({"error": str(exc)}).encode())
+        else:
+            self.send_response(404)
             self.end_headers()
 
 

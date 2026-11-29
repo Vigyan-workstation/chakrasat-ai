@@ -12,6 +12,7 @@ import requests
 from stac_fetcher import search_earth_stac
 from enhancer import enhance_tile_at
 from llama_manager import check_health, find_gguf_models, start_llama_server
+from live_feeds import fetch_asteroids
 
 DB_PATH = Path.home() / ".local" / "share" / "chakrasat-ai" / "chakrasat_spatial.duckdb"
 LLAMA_SERVER_URL = "http://127.0.0.1:8080/v1/chat/completions"
@@ -31,6 +32,13 @@ KNOWN_LOCATIONS = {
     "jezero": ("mars", 18.38, 77.58, 4.8),
     "gale": ("mars", -4.58, 137.44, 4.8),
     "olympus": ("mars", 18.65, -133.8, 4.5),
+    "caloris": ("mercury", 30.5, -170.2, 3.5),
+    "maxwell": ("venus", 65.2, 3.3, 3.5),
+    "occator": ("ceres", 19.8, 239.3, 3.5),
+    "rheasilvia": ("vesta", -75.0, 301.0, 3.2),
+    "conamara": ("europa", 9.7, -87.3, 3.5),
+    "loki": ("io", 13.0, -51.2, 3.5),
+    "kraken": ("titan", 68.0, -50.0, 3.2),
 }
 
 
@@ -234,11 +242,18 @@ def run_map_rag(lat: float, lon: float, planet: str, query: str, mode: str = "ge
     papers = fetch_scientific_papers(query, target_planet)
     total_logged = log_to_duckdb(target_lat, target_lon, target_planet, query, mag["total_intensity_nt"])
 
+    astro_summary = ""
+    if any(w in query.lower() for w in ["asteroid", "comet", "neo", "close approach", "exoplanet", "space"]):
+        ast = fetch_asteroids(limit=4)
+        if ast.get("asteroids"):
+            astro_summary = "LIVE JPL NEOs: " + "; ".join([f"{a['name']} ({a['date']}, {a['dist_ld']} LD, {a['v_km_s']} km/s)" for a in ast["asteroids"]])
+
     rag_context = (
         f"BODY: {target_planet.upper()} | PIN COORDS: ({target_lat:.5f}°, {target_lon:.5f}°)\n"
         f"REVERSE-GEOCODED PLACE: {place_name}\n"
         f"MAGNETIC FIELD ESTIMATE (WMM/Dipole): {mag['total_intensity_nt']} nT (Anomaly: {mag['crustal_anomaly_nt']} nT, Dec: {mag['declination_deg']}°)\n"
         f"LIVE SENTINEL-2 STAC: {stac_summary}\n"
+        f"{astro_summary + chr(10) if astro_summary else ''}"
         f"MAP ACTIONS TRIGGERED: {json.dumps(actions)}\n"
         f"OPENALEX PAPERS: {json.dumps(papers)}"
     )

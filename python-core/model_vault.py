@@ -51,9 +51,10 @@ def get_status() -> dict:
         target_path = MODELS_DIR / key
         if cfg["type"] == "gguf" and cfg["filename"]:
             file_path = target_path / cfg["filename"]
-            downloaded = file_path.exists()
-            size_mb = get_dir_size_mb(file_path)
-            local_path = str(file_path) if downloaded else None
+            matched = file_path if file_path.exists() else next(target_path.rglob("*.gguf"), None)
+            downloaded = matched is not None and matched.exists()
+            size_mb = get_dir_size_mb(matched) if downloaded else 0.0
+            local_path = str(matched) if downloaded else None
         else:
             downloaded = target_path.exists() and any(target_path.iterdir())
             size_mb = get_dir_size_mb(target_path)

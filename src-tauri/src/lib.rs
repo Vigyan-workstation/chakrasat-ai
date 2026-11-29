@@ -126,10 +126,19 @@ async fn run_map_rag(
 }
 
 #[tauri::command]
-async fn fetch_live_tles() -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || run_py_script(vec!["tle_fetcher.py".to_string()]))
-        .await
-        .map_err(|e| format!("Task join error: {}", e))?
+async fn fetch_live_tles(category: Option<String>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut args = vec!["tle_fetcher.py".to_string()];
+        if let Some(cat) = category {
+            if !cat.is_empty() {
+                args.push("--category".to_string());
+                args.push(cat);
+            }
+        }
+        run_py_script(args)
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
 }
 
 #[tauri::command]
@@ -288,6 +297,45 @@ async fn stop_llama_server() -> Result<String, String> {
     .map_err(|e| format!("Task join error: {}", e))?
 }
 
+#[tauri::command]
+async fn stop_phone_bridge(state: tauri::State<'_, PhoneBridgeState>) -> Result<String, String> {
+    let mut guard = state.0.lock().map_err(|e| format!("Lock error: {}", e))?;
+    if let Some(mut old) = guard.take() {
+        let _ = old.kill();
+        let _ = old.wait();
+    }
+    Ok("{\"status\":\"stopped\"}".to_string())
+}
+
+#[tauri::command]
+async fn fetch_live_feed(
+    feed: String,
+    lat: Option<f64>,
+    lon: Option<f64>,
+    extra: Option<String>,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut args = vec!["live_feeds.py".to_string(), "--feed".to_string(), feed];
+        if let Some(la) = lat {
+            args.push("--lat".to_string());
+            args.push(la.to_string());
+        }
+        if let Some(lo) = lon {
+            args.push("--lon".to_string());
+            args.push(lo.to_string());
+        }
+        if let Some(ex) = extra {
+            if !ex.is_empty() {
+                args.push("--extra".to_string());
+                args.push(ex);
+            }
+        }
+        run_py_script(args)
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -303,9 +351,11 @@ pub fn run() {
             run_spectral_scan,
             run_ml_discovery,
             start_phone_bridge,
+            stop_phone_bridge,
             check_llama_status,
             start_llama_server,
-            stop_llama_server
+            stop_llama_server,
+            fetch_live_feed
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -7,11 +7,14 @@ and returns JPEG base64 + exact geo bounds.
 """
 import argparse
 import base64
+import hashlib
 import json
 import math
 import cv2
 import numpy as np
 import requests
+
+ESRI_PLACEHOLDER_MD5 = "f27d9de7f80c13501f470595e327aa6d"
 
 
 def deg2num_float(lat_deg: float, lon_deg: float, zoom: int) -> tuple[float, float]:
@@ -49,8 +52,10 @@ def fetch_tile(planet: str, z: int, x: int, y: int) -> np.ndarray | None:
         return None
     url = get_tile_url(planet, z, x_wrapped, y)
     try:
-        resp = requests.get(url, headers={"User-Agent": "ChakraSatAI/5.6"}, timeout=8)
+        resp = requests.get(url, headers={"User-Agent": "ChakraSatAI/6.0"}, timeout=8)
         if resp.status_code != 200:
+            return None
+        if hashlib.md5(resp.content).hexdigest() == ESRI_PLACEHOLDER_MD5:
             return None
         arr = np.frombuffer(resp.content, np.uint8)
         img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
@@ -67,8 +72,16 @@ def is_valid_tile(img: np.ndarray | None) -> bool:
     if img is None:
         return False
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    # Reject flat gray/blank Esri "Map data not yet available" placeholder tiles
-    return float(gray.std()) >= 3.0
+    mean_v = float(gray.mean())
+    std_v = float(gray.std())
+    if std_v < 3.0:
+        return False
+    # Catch Esri "Map data not yet available" grey placeholder even if re-encoded
+    if std_v < 8.5 and 196.0 <= mean_v <= 214.0:
+        return False
+    if float(np.mean(np.abs(gray.astype(np.int16) - 204) <= 4)) > 0.85:
+        return False
+    return True
 
 
 def enhance_tile_at(lat: float, lon: float, zoom: float, planet: str = "earth", scale: int = 2, grid: int = 2) -> dict:
@@ -77,38 +90,46 @@ def enhance_tile_at(lat: float, lon: float, zoom: float, planet: str = "earth", 
         target_z = int(round(zoom)) + (1 if planet == "earth" and 12 <= zoom < 19 else 0)
         z = max(2, min(max_z, target_z))
 
-        # Probe center tile with automatic zoom fallback for missing or blank Esri Z18/Z19 tiles
-        probe_xf, probe_yf = deg2num_float(lat, lon, z)
-        while z > 4 and not is_valid_tile(fetch_tile(planet, z, int(probe_xf), int(probe_yf))):
+        img = None
+        lat_n = lon_w = lat_s = lon_e = 0.0
+
+        while z >= 4:
+            xf, yf = deg2num_float(lat, lon, z)
+            n_tiles = int(2 ** z)
+            if grid == 2:
+                x0 = int(round(xf)) - 1
+                y0 = max(0, min(n_tiles - 2, int(round(yf)) - 1))
+                rows = []
+                valid_grid = True
+                for dy in (0, 1):
+                    row = []
+                    for dx in (0, 1):
+                        t = fetch_tile(planet, z, (x0 + dx) % n_tiles, y0 + dy)
+                        if not is_valid_tile(t):
+                            valid_grid = False
+                            break
+                        row.append(t)
+                    if not valid_grid:
+                        break
+                    rows.append(np.hstack(row))
+                if valid_grid:
+                    img = np.vstack(rows)
+                    lat_n, lon_w = num2deg(x0, y0, z)
+                    lat_s, lon_e = num2deg(x0 + 2, y0 + 2, z)
+                    break
+            else:
+                x0 = int(xf) % n_tiles
+                y0 = max(0, min(n_tiles - 1, int(yf)))
+                t = fetch_tile(planet, z, x0, y0)
+                if is_valid_tile(t):
+                    img = t
+                    lat_n, lon_w = num2deg(x0, y0, z)
+                    lat_s, lon_e = num2deg(x0 + 1, y0 + 1, z)
+                    break
             z -= 1
-            probe_xf, probe_yf = deg2num_float(lat, lon, z)
 
-        xf, yf = deg2num_float(lat, lon, z)
-        n_tiles = int(2 ** z)
-
-        if grid == 2:
-            x0 = int(round(xf)) - 1
-            y0 = max(0, min(n_tiles - 2, int(round(yf)) - 1))
-            rows = []
-            for dy in (0, 1):
-                row = []
-                for dx in (0, 1):
-                    t = fetch_tile(planet, z, (x0 + dx) % n_tiles, y0 + dy)
-                    if t is None:
-                        return {"status": "error", "error": f"Failed to fetch satellite quadrant at Z{z}"}
-                    row.append(t)
-                rows.append(np.hstack(row))
-            img = np.vstack(rows)
-            lat_n, lon_w = num2deg(x0, y0, z)
-            lat_s, lon_e = num2deg(x0 + 2, y0 + 2, z)
-        else:
-            x0 = int(xf) % n_tiles
-            y0 = max(0, min(n_tiles - 1, int(yf)))
-            img = fetch_tile(planet, z, x0, y0)
-            if img is None:
-                return {"status": "error", "error": "Failed to fetch satellite tile"}
-            lat_n, lon_w = num2deg(x0, y0, z)
-            lat_s, lon_e = num2deg(x0 + 1, y0 + 1, z)
+        if img is None:
+            return {"status": "error", "error": "No valid non-placeholder satellite imagery available"}
 
         orig_h, orig_w = img.shape[:2]
         eff_scale = max(1, min(2, scale))

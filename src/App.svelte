@@ -32,10 +32,43 @@
     MessageSquare,
     ChevronLeft,
     ChevronRight,
+    Plane,
+    Activity,
+    Sparkle,
+    Radio,
   } from 'lucide-svelte';
 
+  type PlanetId = 'earth' | 'moon' | 'mars' | 'mercury' | 'venus' | 'ceres' | 'vesta' | 'europa' | 'ganymede' | 'io' | 'titan';
   let globeRef: SatelliteGlobe;
-  let activePlanet: 'earth' | 'moon' | 'mars' = 'earth';
+  let activePlanet: PlanetId = 'earth';
+  let planetMenuOpen = false;
+  let feedsMenuOpen = false;
+  let feedsLoading = false;
+
+  const PLANET_LIST: Array<{ id: PlanetId; label: string; tag: string }> = [
+    { id: 'earth', label: 'Earth', tag: 'Esri + 3D' },
+    { id: 'moon', label: 'Moon', tag: 'LRO/LOLA' },
+    { id: 'mars', label: 'Mars', tag: 'Viking' },
+    { id: 'mercury', label: 'Mercury', tag: 'MESSENGER' },
+    { id: 'venus', label: 'Venus', tag: 'Magellan SAR' },
+    { id: 'ceres', label: 'Ceres', tag: 'Dawn FC' },
+    { id: 'vesta', label: 'Vesta', tag: 'Dawn HAMO' },
+    { id: 'europa', label: 'Europa', tag: 'Galileo' },
+    { id: 'ganymede', label: 'Ganymede', tag: 'Galileo' },
+    { id: 'io', label: 'Io', tag: 'Volcanic' },
+    { id: 'titan', label: 'Titan', tag: 'Cassini' },
+  ];
+
+  // Live Earth & Space Feeds
+  let planesActive = false;
+  let livePlanes: any[] = [];
+  let quakesActive = false;
+  let liveQuakes: any[] = [];
+  let auroraActive = false;
+  let liveAurora: any[] = [];
+  let satCategory: 'default' | 'stations' | 'weather' | 'gps' | 'starlink' = 'default';
+  let asteroidsList: any[] = [];
+  let showAsteroidsPanel = false;
 
   // Layer toggles
   let enableTerrain = true;
@@ -95,6 +128,7 @@
   let magnavStepIdx = 0;
   let magnavPlaying = false;
   let magnavLoading = false;
+  let magnavTimer: ReturnType<typeof setInterval> | null = null;
   let phoneBridgeUrl = '';
   let phoneQrB64 = '';
   let phoneLive: any = null;
@@ -127,13 +161,25 @@
       { id: 'gale', label: 'Gale Crater', lat: -4.58, lon: 137.44, zoom: 4.5, color: '#fb923c' },
       { id: 'olympus', label: 'Olympus Mons', lat: 18.65, lon: -133.8, zoom: 4.0, color: '#ef4444' },
     ],
+    mercury: [{ id: 'caloris', label: 'Caloris Basin', lat: 30.5, lon: -170.2, zoom: 3.5, color: '#94a3b8' }],
+    venus: [{ id: 'maxwell', label: 'Maxwell Montes', lat: 65.2, lon: 3.3, zoom: 3.5, color: '#fbbf24' }],
+    ceres: [{ id: 'occator', label: 'Occator Crater', lat: 19.8, lon: -120.7, zoom: 3.5, color: '#cbd5e1' }],
+    vesta: [{ id: 'rheasilvia', label: 'Rheasilvia Basin', lat: -75.0, lon: -59.0, zoom: 3.2, color: '#a1a1aa' }],
+    europa: [{ id: 'conamara', label: 'Conamara Chaos', lat: 9.7, lon: -87.3, zoom: 3.5, color: '#7dd3fc' }],
+    ganymede: [{ id: 'galileo', label: 'Galileo Regio', lat: 47.0, lon: -129.0, zoom: 3.2, color: '#cbd5e1' }],
+    io: [{ id: 'loki', label: 'Loki Patera', lat: 13.0, lon: -51.2, zoom: 3.5, color: '#facc15' }],
+    titan: [{ id: 'kraken', label: 'Kraken Mare', lat: 68.0, lon: -50.0, zoom: 3.2, color: '#d97706' }],
   };
 
-  $: globeMarkers = PRESETS[activePlanet];
+  $: globeMarkers = PRESETS[activePlanet] || [];
   $: currentMagStep = magnavResult?.history ? magnavResult.history[magnavStepIdx] : null;
 
   function haversineKm(a: [number, number], b: [number, number]): number {
-    const R = activePlanet === 'moon' ? 1737.4 : activePlanet === 'mars' ? 3389.5 : 6371.0;
+    const radii: Record<PlanetId, number> = {
+      earth: 6371.0, moon: 1737.4, mars: 3389.5, mercury: 2439.7, venus: 6051.8,
+      ceres: 469.7, vesta: 262.7, europa: 1560.8, ganymede: 2634.1, io: 1821.6, titan: 2574.7,
+    };
+    const R = radii[activePlanet] ?? 6371.0;
     const dLat = ((b[1] - a[1]) * Math.PI) / 180;
     const dLon = ((b[0] - a[0]) * Math.PI) / 180;
     const lat1 = (a[1] * Math.PI) / 180;
@@ -142,9 +188,24 @@
     return Number((2 * R * Math.asin(Math.sqrt(x))).toFixed(2));
   }
 
-  function switchPlanet(p: 'earth' | 'moon' | 'mars') {
-    activePlanet = p;
+  function closeMagNav() {
+    if (magnavTimer) { clearInterval(magnavTimer); magnavTimer = null; }
+    if (phonePollTimer) clearInterval(phonePollTimer);
+    if (phoneBridgeUrl) { invoke('stop_phone_bridge').catch(() => {}); }
+    phoneBridgeUrl = '';
+    phoneQrB64 = '';
+    phoneLive = null;
+    magnavPoints = [];
+    magnavResult = null;
+    magnavPlaying = false;
     showMagNavBar = false;
+    enableMagHeatmap = false;
+  }
+
+  function switchPlanet(p: PlanetId) {
+    activePlanet = p;
+    planetMenuOpen = false;
+    closeMagNav();
     measureActive = false;
     measurePoints = [];
     measuredKm = null;
@@ -274,17 +335,18 @@
     }
     magnavLoading = true;
     magnavPlaying = false;
+    if (magnavTimer) { clearInterval(magnavTimer); magnavTimer = null; }
     try {
       const raw: string = await invoke('run_magnav_sim', { steps: 25 });
       magnavResult = JSON.parse(raw);
       magnavStepIdx = 0;
       magnavPlaying = true;
-      const iv = setInterval(() => {
-        if (magnavStepIdx < magnavResult.history.length - 1 && magnavPlaying) {
+      magnavTimer = setInterval(() => {
+        if (magnavResult?.history && magnavStepIdx < magnavResult.history.length - 1 && magnavPlaying) {
           magnavStepIdx += 1;
         } else {
           magnavPlaying = false;
-          clearInterval(iv);
+          if (magnavTimer) { clearInterval(magnavTimer); magnavTimer = null; }
         }
       }, 220);
     } catch (err) {
@@ -508,11 +570,84 @@
     URL.revokeObjectURL(url);
   }
 
+  async function togglePlanes() {
+    feedsMenuOpen = false;
+    if (planesActive) { planesActive = false; livePlanes = []; return; }
+    feedsLoading = true;
+    try {
+      const cam = globeRef?.getCameraState() || { lat: centerLat, lon: centerLon, zoom: 6 };
+      const raw: string = await invoke('fetch_live_feed', { feed: 'planes', lat: cam.lat, lon: cam.lon, extra: null });
+      const res = JSON.parse(raw);
+      if (res.status === 'ok') { livePlanes = res.planes || []; planesActive = true; }
+      else statusError = `Planes Feed Error: ${res.error}`;
+    } catch (e) { statusError = `Planes Feed Error: ${e}`; } finally { feedsLoading = false; }
+  }
+
+  async function toggleQuakes() {
+    feedsMenuOpen = false;
+    if (quakesActive) { quakesActive = false; liveQuakes = []; return; }
+    feedsLoading = true;
+    try {
+      const raw: string = await invoke('fetch_live_feed', { feed: 'earthquakes', lat: null, lon: null, extra: null });
+      const res = JSON.parse(raw);
+      if (res.status === 'ok') { liveQuakes = res.earthquakes || []; quakesActive = true; }
+      else statusError = `Quakes Feed Error: ${res.error}`;
+    } catch (e) { statusError = `Quakes Feed Error: ${e}`; } finally { feedsLoading = false; }
+  }
+
+  async function toggleAurora() {
+    feedsMenuOpen = false;
+    if (auroraActive) { auroraActive = false; liveAurora = []; return; }
+    feedsLoading = true;
+    try {
+      const raw: string = await invoke('fetch_live_feed', { feed: 'aurora', lat: null, lon: null, extra: null });
+      const res = JSON.parse(raw);
+      if (res.status === 'ok') { liveAurora = res.aurora || []; auroraActive = true; }
+      else statusError = `Aurora Feed Error: ${res.error}`;
+    } catch (e) { statusError = `Aurora Feed Error: ${e}`; } finally { feedsLoading = false; }
+  }
+
+  async function loadEonetDisasters() {
+    feedsMenuOpen = false;
+    feedsLoading = true;
+    try {
+      const raw: string = await invoke('fetch_live_feed', { feed: 'eonet', lat: null, lon: null, extra: 'wildfires,volcanoes,severeStorms,seaLakeIce' });
+      const res = JSON.parse(raw);
+      if (res.status === 'ok') { detectedTargets = res.events || []; }
+      else statusError = `EONET Error: ${res.error}`;
+    } catch (e) { statusError = `EONET Error: ${e}`; } finally { feedsLoading = false; }
+  }
+
+  async function loadAsteroids() {
+    feedsMenuOpen = false;
+    showAsteroidsPanel = !showAsteroidsPanel;
+    if (!showAsteroidsPanel || asteroidsList.length) return;
+    feedsLoading = true;
+    try {
+      const raw: string = await invoke('fetch_live_feed', { feed: 'asteroids', lat: null, lon: null, extra: null });
+      const res = JSON.parse(raw);
+      if (res.status === 'ok') asteroidsList = res.asteroids || [];
+      else statusError = `Asteroids Feed Error: ${res.error}`;
+    } catch (e) { statusError = `Asteroids Feed Error: ${e}`; } finally { feedsLoading = false; }
+  }
+
+  async function switchSatCategory(cat: 'default' | 'stations' | 'weather' | 'gps' | 'starlink') {
+    satCategory = cat;
+    feedsMenuOpen = false;
+    enableOrbits = true;
+    try {
+      const rawTles: string = await invoke('fetch_live_tles', { category: cat });
+      tleList = JSON.parse(rawTles).satellites || [];
+    } catch (e) { statusError = `Satellites Error: ${e}`; }
+  }
+
   async function refreshVault() {
     try {
       const raw: string = await invoke('check_models_status');
       vaultModels = JSON.parse(raw).models || [];
-    } catch {}
+    } catch (e) {
+      downloadMessage = `Vault Error: ${e}`;
+    }
   }
 
   async function triggerDownload(modelKey: string) {
@@ -573,19 +708,22 @@
     } catch {}
   }
 
-  onMount(async () => {
+    onMount(async () => {
     window.addEventListener('keydown', handleKeydown);
     refreshVault();
     refreshLlamaStatus();
     try {
-      const rawTles: string = await invoke('fetch_live_tles');
+      const rawTles: string = await invoke('fetch_live_tles', { category: satCategory });
       tleList = JSON.parse(rawTles).satellites || [];
-    } catch {}
+    } catch (e) {
+      statusError = `TLE Error: ${e}`;
+    }
   });
 
   onDestroy(() => {
     window.removeEventListener('keydown', handleKeydown);
     if (phonePollTimer) clearInterval(phonePollTimer);
+    if (magnavTimer) clearInterval(magnavTimer);
   });
 </script>
 
@@ -599,6 +737,9 @@
     {enableOrbits}
     {enableMagHeatmap}
     {tleList}
+    {livePlanes}
+    {liveQuakes}
+    {liveAurora}
     magnavActive={showMagNavBar}
     {magnavPoints}
     magnavParticleStep={currentMagStep}
@@ -606,7 +747,6 @@
     {measureActive}
     {measurePoints}
     {detectedTargets}
-    sharpenGlobe={enhancedActive}
     on:dropPin={handleDropPin}
     on:measureClick={handleMeasureClick}
     on:mapClick={handleMapClick}
@@ -638,26 +778,30 @@
       </span>
     </div>
 
-    <!-- PLANET SWITCHER -->
-    <div class="flex items-center gap-1 bg-black/50 p-0.5 rounded-full border border-white/10 text-[11px] font-medium">
+    <!-- PLANETARY SELECTOR DROPDOWN (11 Solar System Bodies) -->
+    <div class="relative">
       <button
-        on:click={() => switchPlanet('earth')}
-        class="px-3 py-1 rounded-full transition flex items-center gap-1.5 {activePlanet === 'earth' ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/40' : 'text-gray-400 hover:text-white'}"
+        on:click={() => { planetMenuOpen = !planetMenuOpen; feedsMenuOpen = false; scanMenuOpen = false; }}
+        class="px-3.5 py-1 rounded-full bg-black/60 hover:bg-black/80 border border-cyan-400/35 text-[11px] font-mono text-cyan-200 flex items-center gap-2 transition"
       >
-        <Globe class="w-3.5 h-3.5 text-cyan-400" /> Earth
+        <Globe class="w-3.5 h-3.5 text-cyan-400" />
+        <span>{PLANET_LIST.find((p) => p.id === activePlanet)?.label || 'Earth'}</span>
+        <span class="text-[9px] text-gray-400">▾</span>
       </button>
-      <button
-        on:click={() => switchPlanet('moon')}
-        class="px-3 py-1 rounded-full transition flex items-center gap-1.5 {activePlanet === 'moon' ? 'bg-gray-500/30 text-white border border-gray-400/40' : 'text-gray-400 hover:text-white'}"
-      >
-        <Moon class="w-3.5 h-3.5 text-gray-300" /> Moon
-      </button>
-      <button
-        on:click={() => switchPlanet('mars')}
-        class="px-3 py-1 rounded-full transition flex items-center gap-1.5 {activePlanet === 'mars' ? 'bg-orange-500/25 text-orange-200 border border-orange-400/40' : 'text-gray-400 hover:text-white'}"
-      >
-        <Flame class="w-3.5 h-3.5 text-orange-400" /> Mars
-      </button>
+
+      {#if planetMenuOpen}
+        <div class="absolute left-1/2 -translate-x-1/2 mt-2 w-56 rounded-xl bg-gray-950/95 border border-white/15 p-1.5 shadow-2xl grid grid-cols-1 gap-0.5 text-[11px] font-mono z-40 max-h-80 overflow-y-auto">
+          {#each PLANET_LIST as p}
+            <button
+              on:click={() => switchPlanet(p.id)}
+              class="px-2.5 py-1.5 rounded-lg text-left flex items-center justify-between transition {activePlanet === p.id ? 'bg-cyan-500/25 text-cyan-200' : 'hover:bg-white/10 text-gray-300'}"
+            >
+              <span>{p.label}</span>
+              <span class="text-[9px] text-gray-400">{p.tag}</span>
+            </button>
+          {/each}
+        </div>
+      {/if}
     </div>
 
     <!-- TOP RIGHT ACTION PILLS -->
@@ -741,8 +885,57 @@
         <Ruler class="w-3 h-3" /> {measuredKm !== null ? `${measuredKm}km` : 'DIST'}
       </button>
 
+      <div class="relative">
+        <button
+          on:click={() => { feedsMenuOpen = !feedsMenuOpen; scanMenuOpen = false; planetMenuOpen = false; }}
+          disabled={feedsLoading}
+          class="px-2.5 py-1 rounded-full border transition flex items-center gap-1 {planesActive || quakesActive || auroraActive || showAsteroidsPanel
+            ? 'bg-emerald-500/25 border-emerald-400 text-emerald-100'
+            : 'bg-black/40 border-white/15 text-gray-200 hover:text-white'}"
+        >
+          <Radio class="w-3 h-3 text-emerald-400" /> {feedsLoading ? '...' : 'LIVE FEEDS ▾'}
+        </button>
+
+        {#if feedsMenuOpen}
+          <div class="absolute right-0 mt-2 w-56 rounded-xl bg-gray-950/95 border border-white/15 p-1.5 shadow-2xl flex flex-col gap-1 text-[11px] font-mono z-40">
+            {#if activePlanet === 'earth'}
+              <button on:click={togglePlanes} class="px-2.5 py-1.5 rounded-lg hover:bg-yellow-500/20 text-left text-yellow-200 flex items-center justify-between">
+                <span class="flex items-center gap-2"><Plane class="w-3.5 h-3.5 text-yellow-400" /> Live Planes (ADS-B)</span>
+                {#if planesActive}<span class="text-[9px] text-emerald-400">ON</span>{/if}
+              </button>
+              <button on:click={toggleQuakes} class="px-2.5 py-1.5 rounded-lg hover:bg-rose-500/20 text-left text-rose-200 flex items-center justify-between">
+                <span class="flex items-center gap-2"><Activity class="w-3.5 h-3.5 text-rose-400" /> USGS Earthquakes</span>
+                {#if quakesActive}<span class="text-[9px] text-emerald-400">ON</span>{/if}
+              </button>
+              <button on:click={toggleAurora} class="px-2.5 py-1.5 rounded-lg hover:bg-emerald-500/20 text-left text-emerald-200 flex items-center justify-between">
+                <span class="flex items-center gap-2"><Sparkle class="w-3.5 h-3.5 text-emerald-400" /> NOAA Aurora Oval</span>
+                {#if auroraActive}<span class="text-[9px] text-emerald-400">ON</span>{/if}
+              </button>
+              <button on:click={loadEonetDisasters} class="px-2.5 py-1.5 rounded-lg hover:bg-orange-500/20 text-left text-orange-200 flex items-center gap-2">
+                <Flame class="w-3.5 h-3.5 text-orange-400" /> Volcanoes / Storms / Ice
+              </button>
+              <div class="border-t border-white/10 my-0.5 pt-1 px-2 text-[9px] text-gray-400">SATELLITE CONSTELLATION</div>
+              <div class="grid grid-cols-2 gap-1 px-1">
+                {#each [['default', 'Core'], ['stations', 'Stations'], ['weather', 'Weather'], ['gps', 'GPS'], ['starlink', 'Starlink']] as [cid, clabel]}
+                  <button
+                    on:click={() => switchSatCategory(cid as any)}
+                    class="px-2 py-1 rounded text-[10px] {satCategory === cid ? 'bg-cyan-500/30 text-cyan-200' : 'bg-white/5 text-gray-300 hover:bg-white/10'}"
+                  >
+                    {clabel}
+                  </button>
+                {/each}
+              </div>
+            {/if}
+            <button on:click={loadAsteroids} class="px-2.5 py-1.5 rounded-lg hover:bg-purple-500/20 text-left text-purple-200 flex items-center justify-between border-t border-white/10 mt-0.5 pt-1.5">
+              <span class="flex items-center gap-2"><Orbit class="w-3.5 h-3.5 text-purple-400" /> JPL Near-Earth Asteroids</span>
+              {#if showAsteroidsPanel}<span class="text-[9px] text-emerald-400">ON</span>{/if}
+            </button>
+          </div>
+        {/if}
+      </div>
+
       <button
-        on:click={() => (showVaultModal = !showVaultModal)}
+        on:click={() => { showVaultModal = !showVaultModal; if (showVaultModal) refreshVault(); }}
         class="px-2 py-1 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 text-gray-200 flex items-center gap-1 transition"
       >
         <HardDrive class="w-3 h-3 text-emerald-400" /> VAULT
@@ -810,11 +1003,11 @@
         {/if}
 
         <!-- Chat Thread -->
-        <div class="flex-1 overflow-y-auto p-3.5 space-y-3">
+        <div class="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-3.5 space-y-3">
           {#each chatMessages as msg}
-            <div class="flex flex-col gap-1.5 {msg.role === 'user' ? 'items-end' : 'items-start'}">
+            <div class="flex flex-col gap-1.5 min-w-0 w-full {msg.role === 'user' ? 'items-end' : 'items-start'}">
               <div
-                class="max-w-[92%] rounded-xl px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap {msg.role === 'user'
+                class="max-w-[92%] min-w-0 rounded-xl px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] {msg.role === 'user'
                   ? 'bg-cyan-500/20 border border-cyan-400/40 text-cyan-50'
                   : 'bg-white/5 border border-white/10 text-gray-200 font-mono text-[11px]'}"
               >
@@ -888,7 +1081,7 @@
         <span class="text-amber-300 font-mono text-[11px] font-bold flex items-center gap-1.5">
           <Compass class="w-4 h-4" /> MAGNAV + PHONE SENSOR
         </span>
-        <button on:click={() => { magnavPoints = []; magnavResult = null; showMagNavBar = false; enableMagHeatmap = false; }} class="text-gray-400 hover:text-white">
+        <button on:click={closeMagNav} class="text-gray-400 hover:text-white">
           <X class="w-4 h-4" />
         </button>
       </div>
@@ -930,6 +1123,28 @@
           </div>
         </div>
       {/if}
+    </div>
+  {/if}
+
+  <!-- FLOATING JPL NEAR-EARTH ASTEROIDS PANEL -->
+  {#if showAsteroidsPanel}
+    <div class="absolute top-16 right-3 z-20 w-[340px] rounded-2xl bg-gray-950/95 border border-purple-400/40 p-3 shadow-2xl space-y-2">
+      <div class="flex items-center justify-between text-[10px] font-mono text-purple-300">
+        <span>JPL NEAR-EARTH ASTEROIDS ({asteroidsList.length})</span>
+        <button on:click={() => (showAsteroidsPanel = false)} class="text-gray-400 hover:text-white"><X class="w-3.5 h-3.5" /></button>
+      </div>
+      <div class="max-h-56 overflow-y-auto space-y-1.5 text-[10px] font-mono">
+        {#if asteroidsList.length === 0}
+          <div class="text-gray-400">Loading JPL Close-Approach data...</div>
+        {:else}
+          {#each asteroidsList as ast}
+            <div class="p-2 rounded-lg bg-white/5 border border-white/10 flex flex-col gap-0.5">
+              <div class="text-white font-bold truncate">{ast.name}</div>
+              <div class="text-purple-300">{ast.date} • {ast.dist_ld} LD • {ast.v_km_s} km/s</div>
+            </div>
+          {/each}
+        {/if}
+      </div>
     </div>
   {/if}
 
@@ -981,6 +1196,11 @@
         </div>
 
         <div class="space-y-3">
+          {#if vaultModels.length === 0}
+            <div class="text-xs font-mono text-gray-400 p-3 border border-white/10 rounded-xl bg-white/5">
+              Checking local models...
+            </div>
+          {/if}
           {#each vaultModels as m}
             <div class="border border-white/10 rounded-xl p-3 bg-white/5 space-y-2">
               <div class="flex items-start justify-between gap-2">

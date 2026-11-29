@@ -4,11 +4,15 @@
   import * as satellite from 'satellite.js';
   import 'maplibre-gl/dist/maplibre-gl.css';
 
-  export let planet: 'earth' | 'moon' | 'mars' = 'earth';
+  type PlanetId = 'earth' | 'moon' | 'mars' | 'mercury' | 'venus' | 'ceres' | 'vesta' | 'europa' | 'ganymede' | 'io' | 'titan';
+  export let planet: PlanetId = 'earth';
   export let markers: Array<{ lat: number; lon: number; label: string; color?: string }> = [];
   export let enableTerrain = true;
   export let enableOrbits = true;
   export let tleList: Array<{ name: string; line1: string; line2: string }> = [];
+  export let livePlanes: Array<{ callsign: string; lat: number; lon: number; alt_ft: number; speed_kt: number; track: number; type: string }> = [];
+  export let liveQuakes: Array<{ lat: number; lon: number; mag: number; depth_km: number; place: string }> = [];
+  export let liveAurora: Array<{ lat: number; lon: number; prob: number }> = [];
 
   // On-Globe MagNav state
   export let magnavActive = false;
@@ -30,7 +34,6 @@
   // Spectral Detection Targets (Maritime Vessels / Disasters) & Magnetic Heatmap
   export let detectedTargets: Array<{ lat: number; lon: number; label: string }> = [];
   export let enableMagHeatmap = false;
-  export let sharpenGlobe = false;
   let detectionMarkers: maplibregl.Marker[] = [];
 
   const dispatch = createEventDispatcher();
@@ -39,20 +42,47 @@
   let map: maplibregl.Map;
   let activeMarkers: maplibregl.Marker[] = [];
   let satInterval: ReturnType<typeof setInterval>;
-  let lastPlanet: 'earth' | 'moon' | 'mars' = planet;
+  let lastPlanet: PlanetId = planet;
   let lastTerrainKey = '';
   let parsedSats: Array<{ name: string; satrec: satellite.SatRec }> = [];
   let satCleared = false;
   let telemetryRaf = 0;
 
-  const PLANET_SOURCES = {
+  function registerUsgsProtocol() {
+    try {
+      maplibregl.addProtocol('usgs', async (params) => {
+        // Format: usgs://<map_path_without_leading_slash>/<layer>/<z>/<x>/<y>
+        const raw = params.url.replace('usgs://', '');
+        const parts = raw.split('/');
+        const y = Number(parts.pop());
+        const x = Number(parts.pop());
+        const z = Number(parts.pop());
+        const layer = parts.pop() || '';
+        const mapPath = '/' + parts.join('/');
+        const n = Math.pow(2, z);
+        const lonW = (x / n) * 360 - 180;
+        const lonE = ((x + 1) / n) * 360 - 180;
+        const latN = (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI;
+        const latS = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + 1)) / n))) * 180) / Math.PI;
+        const wmsUrl = `https://planetarymaps.usgs.gov/cgi-bin/mapserv?map=${encodeURIComponent(mapPath)}&SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=${encodeURIComponent(layer)}&STYLES=&SRS=EPSG:4326&BBOX=${lonW},${latS},${lonE},${latN}&WIDTH=256&HEIGHT=256&FORMAT=image/png`;
+        const resp = await fetch(wmsUrl);
+        if (!resp.ok) throw new Error(`USGS HTTP ${resp.status}`);
+        return { data: await resp.arrayBuffer() };
+      });
+    } catch {
+      // Protocol already registered during HMR
+    }
+  }
+  registerUsgsProtocol();
+
+  const PLANET_SOURCES: Record<PlanetId, { tiles: string[]; maxzoom: number; skyColor: string; horizonColor: string; fogColor: string; attribution: string }> = {
     earth: {
       tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
-      maxzoom: 19,
+      maxzoom: 16,
       skyColor: '#020617',
       horizonColor: '#0ea5e9',
       fogColor: '#030712',
-      attribution: 'Esri World Imagery Z19 / AWS Terrain',
+      attribution: 'Esri World Imagery / AWS Terrain',
     },
     moon: {
       tiles: ['https://cartocdn-gusc.global.ssl.fastly.net/opmbuilder/api/v1/map/named/opm-moon-basemap-v0-1/all/{z}/{x}/{y}.png'],
@@ -70,9 +100,73 @@
       fogColor: '#1f0c05',
       attribution: 'OpenPlanetaryMap Mars Viking/MOLA',
     },
+    mercury: {
+      tiles: ['https://cartocdn-gusc.global.ssl.fastly.net/opmbuilder/api/v1/map/named/opm-mercury-basemap-v0-1/all/{z}/{x}/{y}.png'],
+      maxzoom: 7,
+      skyColor: '#040406',
+      horizonColor: '#94a3b8',
+      fogColor: '#0f172a',
+      attribution: 'OpenPlanetaryMap Mercury MESSENGER',
+    },
+    venus: {
+      tiles: ['usgs://maps/venus/venus_simp_cyl.map/MAGELLAN_color/{z}/{x}/{y}'],
+      maxzoom: 7,
+      skyColor: '#120802',
+      horizonColor: '#fbbf24',
+      fogColor: '#451a03',
+      attribution: 'USGS Magellan SAR Color',
+    },
+    ceres: {
+      tiles: ['usgs://maps/asteroid_belt/ceres_simp_cyl.map/Ceres_FC_global/{z}/{x}/{y}'],
+      maxzoom: 6,
+      skyColor: '#020204',
+      horizonColor: '#64748b',
+      fogColor: '#0f172a',
+      attribution: 'USGS Dawn Ceres FC',
+    },
+    vesta: {
+      tiles: ['usgs://maps/asteroid_belt/vesta_simp_cyl.map/Dawn_HAMO_global/{z}/{x}/{y}'],
+      maxzoom: 6,
+      skyColor: '#030305',
+      horizonColor: '#a1a1aa',
+      fogColor: '#18181b',
+      attribution: 'USGS Dawn Vesta HAMO',
+    },
+    europa: {
+      tiles: ['usgs://maps/jupiter/europa_simp_cyl.map/GALILEO_VOYAGER/{z}/{x}/{y}'],
+      maxzoom: 6,
+      skyColor: '#020617',
+      horizonColor: '#7dd3fc',
+      fogColor: '#082f49',
+      attribution: 'USGS Galileo/Voyager Europa',
+    },
+    ganymede: {
+      tiles: ['usgs://maps/jupiter/ganymede_simp_cyl.map/GALILEO_VOYAGER/{z}/{x}/{y}'],
+      maxzoom: 6,
+      skyColor: '#030712',
+      horizonColor: '#cbd5e1',
+      fogColor: '#1e293b',
+      attribution: 'USGS Galileo/Voyager Ganymede',
+    },
+    io: {
+      tiles: ['usgs://maps/jupiter/io_simp_cyl.map/SSI_VGR_color/{z}/{x}/{y}'],
+      maxzoom: 6,
+      skyColor: '#0c0402',
+      horizonColor: '#facc15',
+      fogColor: '#422006',
+      attribution: 'USGS Galileo/Voyager Io',
+    },
+    titan: {
+      tiles: ['usgs://maps/saturn/titan_simp_cyl.map/CASSINI/{z}/{x}/{y}'],
+      maxzoom: 6,
+      skyColor: '#0d0602',
+      horizonColor: '#d97706',
+      fogColor: '#451a03',
+      attribution: 'USGS Cassini Titan',
+    },
   };
 
-  function buildStyle(p: 'earth' | 'moon' | 'mars'): maplibregl.StyleSpecification {
+  function buildStyle(p: PlanetId): maplibregl.StyleSpecification {
     const cfg = PLANET_SOURCES[p];
     const sources: Record<string, any> = {
       'planetary-sat': {
@@ -233,6 +327,71 @@
         source: 'measure-layer',
         filter: ['==', '$type', 'Point'],
         paint: { 'circle-radius': 5, 'circle-color': '#38bdf8', 'circle-stroke-width': 1.5, 'circle-stroke-color': '#fff' },
+      });
+    }
+
+    // Live Planes Layer (ADS-B)
+    if (!map.getSource('live-planes')) {
+      map.addSource('live-planes', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({
+        id: 'live-planes-dot',
+        type: 'circle',
+        source: 'live-planes',
+        paint: { 'circle-radius': 4.5, 'circle-color': '#facc15', 'circle-stroke-width': 1.2, 'circle-stroke-color': '#020617' },
+      });
+      map.addLayer({
+        id: 'live-planes-label',
+        type: 'symbol',
+        source: 'live-planes',
+        layout: { 'text-field': ['get', 'label'], 'text-size': 9.5, 'text-offset': [0, 1.1], 'text-anchor': 'top' },
+        paint: { 'text-color': '#fde047', 'text-halo-color': '#020617', 'text-halo-width': 1.2 },
+      });
+    }
+
+    // Live USGS Earthquakes Layer
+    if (!map.getSource('live-quakes')) {
+      map.addSource('live-quakes', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({
+        id: 'live-quakes-circle',
+        type: 'circle',
+        source: 'live-quakes',
+        paint: {
+          'circle-radius': ['*', ['get', 'mag'], 2.4],
+          'circle-color': '#ef4444',
+          'circle-opacity': 0.6,
+          'circle-stroke-width': 1.5,
+          'circle-stroke-color': '#fca5a5',
+        },
+      });
+      map.addLayer({
+        id: 'live-quakes-label',
+        type: 'symbol',
+        source: 'live-quakes',
+        layout: { 'text-field': ['get', 'label'], 'text-size': 9.5, 'text-offset': [0, 1.2], 'text-anchor': 'top' },
+        paint: { 'text-color': '#fca5a5', 'text-halo-color': '#020617', 'text-halo-width': 1.2 },
+      });
+    }
+
+    // NOAA SWPC Aurora Oval Layer
+    if (!map.getSource('live-aurora')) {
+      map.addSource('live-aurora', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({
+        id: 'live-aurora-heat',
+        type: 'heatmap',
+        source: 'live-aurora',
+        paint: {
+          'heatmap-weight': ['/', ['get', 'prob'], 100],
+          'heatmap-intensity': 1.4,
+          'heatmap-radius': 24,
+          'heatmap-opacity': 0.75,
+          'heatmap-color': [
+            'interpolate', ['linear'], ['heatmap-density'],
+            0, 'rgba(0,0,0,0)',
+            0.3, 'rgba(16,185,129,0.55)',
+            0.7, 'rgba(52,211,153,0.8)',
+            1, 'rgba(167,139,250,0.9)',
+          ],
+        },
       });
     }
 
@@ -534,6 +693,39 @@
       const m = new maplibregl.Marker({ element: el }).setLngLat([d.lon, d.lat]).addTo(map);
       detectionMarkers.push(m);
     }
+  }
+
+  $: if (map && map.getSource('live-planes')) {
+    (map.getSource('live-planes') as maplibregl.GeoJSONSource).setData({
+      type: 'FeatureCollection',
+      features: planet === 'earth' ? (livePlanes || []).map((p) => ({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
+        properties: { label: `${p.callsign} (${Math.round(p.alt_ft / 100)}FL)` },
+      })) : [],
+    });
+  }
+
+  $: if (map && map.getSource('live-quakes')) {
+    (map.getSource('live-quakes') as maplibregl.GeoJSONSource).setData({
+      type: 'FeatureCollection',
+      features: planet === 'earth' ? (liveQuakes || []).map((q) => ({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [q.lon, q.lat] },
+        properties: { mag: q.mag, label: `M${q.mag} ${q.place.slice(0, 20)}` },
+      })) : [],
+    });
+  }
+
+  $: if (map && map.getSource('live-aurora')) {
+    (map.getSource('live-aurora') as maplibregl.GeoJSONSource).setData({
+      type: 'FeatureCollection',
+      features: planet === 'earth' ? (liveAurora || []).map((a) => ({
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [a.lon, a.lat] },
+        properties: { prob: a.prob },
+      })) : [],
+    });
   }
 
   $: if (map && detectedTargets) {
