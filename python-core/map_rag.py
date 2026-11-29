@@ -11,7 +11,7 @@ import duckdb
 import requests
 from stac_fetcher import search_earth_stac
 from enhancer import enhance_tile_at
-from llama_manager import check_health, start_llama_server
+from llama_manager import check_health, find_gguf_models, start_llama_server
 
 DB_PATH = Path.home() / ".local" / "share" / "chakrasat-ai" / "chakrasat_spatial.duckdb"
 LLAMA_SERVER_URL = "http://127.0.0.1:8080/v1/chat/completions"
@@ -158,9 +158,10 @@ def detect_agent_actions(query: str, cur_planet: str, cur_lat: float, cur_lon: f
     actions = []
     target_planet, target_lat, target_lon = cur_planet, cur_lat, cur_lon
 
+    import re
     matched = False
     for key, (pl, la, lo, zm) in KNOWN_LOCATIONS.items():
-        if key in q:
+        if re.search(rf"\b{re.escape(key)}\b", q):
             if pl != cur_planet:
                 actions.append({"type": "switch_planet", "planet": pl})
             actions.append({"type": "fly_to", "lat": la, "lon": lo, "zoom": zm})
@@ -260,7 +261,9 @@ def run_map_rag(lat: float, lon: float, planet: str, query: str, mode: str = "ge
         try:
             h = check_health(timeout=1.0)
             if not h.get("running"):
-                start_res = start_llama_server(wait_sec=25)
+                ggufs = find_gguf_models()
+                matched_gguf = next((g["path"] for g in ggufs if mode.lower() in g["name"].lower()), None)
+                start_res = start_llama_server(model_path=matched_gguf, wait_sec=30)
                 h = check_health(timeout=1.0)
                 if not h.get("running"):
                     llama_error = start_res.get("error", "llama-server failed to start")
@@ -281,14 +284,16 @@ def run_map_rag(lat: float, lon: float, planet: str, query: str, mode: str = "ge
                         },
                         {"role": "user", "content": f"{rag_context}\n\nUSER QUESTION: {query}"},
                     ],
-                    "max_tokens": 600,
+                    "max_tokens": 280,
                     "temperature": 0.25,
                     "chat_template_kwargs": {"enable_thinking": False},
                 }
-                r = requests.post(LLAMA_SERVER_URL, json=payload, timeout=60)
+                r = requests.post(LLAMA_SERVER_URL, json=payload, timeout=150)
                 r.raise_for_status()
                 msg_obj = r.json()["choices"][0]["message"]
                 answer = (msg_obj.get("content") or msg_obj.get("reasoning_content") or "").strip()
+                if not answer:
+                    raise RuntimeError("Empty completion returned by llama-server")
                 ai_status = "live_llama_cpp"
             else:
                 raise RuntimeError(llama_error or "llama-server not running")

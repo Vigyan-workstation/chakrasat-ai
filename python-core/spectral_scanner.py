@@ -14,8 +14,7 @@ import requests
 from enhancer import deg2num_float, fetch_tile, num2deg
 
 
-def extract_clusters(mask_u8: np.ndarray, overlay: np.ndarray, lon_w: float, lat_n: float, lon_e: float, lat_s: float, label_prefix: str, color_bgr: tuple[int, int, int], min_area: float = 12.0, limit: int = 12) -> list[dict]:
-    h, w = overlay.shape[:2]
+def extract_clusters(mask_u8: np.ndarray, overlay: np.ndarray, x0: int, y0: int, z: int, label_prefix: str, color_bgr: tuple[int, int, int], min_area: float = 12.0, limit: int = 12) -> list[dict]:
     contours, _ = cv2.findContours(mask_u8, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     contours = sorted(contours, key=cv2.contourArea, reverse=True)
     detections = []
@@ -26,8 +25,7 @@ def extract_clusters(mask_u8: np.ndarray, overlay: np.ndarray, lon_w: float, lat
             if M["m00"] > 0:
                 cx = M["m10"] / M["m00"]
                 cy = M["m01"] / M["m00"]
-                t_lon = lon_w + (cx / w) * (lon_e - lon_w)
-                t_lat = lat_n + (cy / h) * (lat_s - lat_n)
+                t_lat, t_lon = num2deg(x0 + (cx / 256.0), y0 + (cy / 256.0), z)
                 detections.append({
                     "lat": round(t_lat, 5),
                     "lon": round(t_lon, 5),
@@ -74,7 +72,7 @@ def run_spectral_scan(lat: float, lon: float, zoom: float, planet: str = "earth"
             tophat = cv2.morphologyEx(gray, cv2.MORPH_TOPHAT, kernel)
             _, thresh = cv2.threshold(cv2.bitwise_and(tophat, ocean_mask), 26, 255, cv2.THRESH_BINARY)
             overlay = cv2.applyColorMap(cv2.convertScaleAbs(gray, alpha=0.9, beta=12), cv2.COLORMAP_OCEAN)
-            detections = extract_clusters(thresh, overlay, lon_w, lat_n, lon_e, lat_s, "Vessel", (0, 60, 255), min_area=2.0, limit=15)
+            detections = extract_clusters(thresh, overlay, x0, y0, z, "Vessel", (0, 60, 255), min_area=2.0, limit=15)
             summary = f"Detected {len(detections)} metallic surface targets over ocean water."
 
         elif mode == "flood":
@@ -84,7 +82,7 @@ def run_spectral_scan(lat: float, lon: float, zoom: float, planet: str = "earth"
             overlay[water_mask] = [255, 210, 30]
             pct = round(float(np.mean(water_mask) * 100.0), 1)
             mask_u8 = (water_mask.astype(np.uint8)) * 255
-            detections = extract_clusters(mask_u8, overlay, lon_w, lat_n, lon_e, lat_s, "Water Zone", (255, 220, 0), min_area=80.0, limit=10)
+            detections = extract_clusters(mask_u8, overlay, x0, y0, z, "Water Zone", (255, 220, 0), min_area=80.0, limit=10)
             summary = f"Water/Flood coverage: {pct}% across {len(detections)} major hydrological zones."
 
         elif mode == "fire":
@@ -117,7 +115,7 @@ def run_spectral_scan(lat: float, lon: float, zoom: float, planet: str = "earth"
             overlay = cv2.applyColorMap(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), cv2.COLORMAP_INFERNO)
             pct = round(float(np.mean(hot_mask) * 100.0), 1)
             mask_u8 = (hot_mask.astype(np.uint8)) * 255
-            tile_hotspots = extract_clusters(mask_u8, overlay, lon_w, lat_n, lon_e, lat_s, "Tile Thermal", (0, 140, 255), min_area=25.0, limit=8)
+            tile_hotspots = extract_clusters(mask_u8, overlay, x0, y0, z, "Tile Thermal", (0, 140, 255), min_area=25.0, limit=8)
             detections = eonet_fires + tile_hotspots
             summary = f"{len(eonet_fires)} live NASA EONET wildfires globally + {len(tile_hotspots)} local thermal zones ({pct}%)."
 

@@ -4,6 +4,7 @@ Discovers installed GGUF models (e.g. Gemma 4 E2B, Jigyasaya 2B, Gemma 4 E4B)
 and manages the local llama-server OpenAI-compatible endpoint on 127.0.0.1:8080.
 """
 import argparse
+import fcntl
 import json
 import os
 import shutil
@@ -84,51 +85,60 @@ def check_health(timeout: float = 1.5) -> dict:
     }
 
 
-def start_llama_server(model_path: str | None = None, wait_sec: int = 25) -> dict:
-    health = check_health(timeout=1.0)
-    if health["running"]:
-        return {"status": "ok", "already_running": True, **health}
-
-    bin_path = find_llama_binary()
-    if not bin_path:
-        return {"status": "error", "error": "llama-server binary not found in ~/.local/bin or PATH"}
-
-    ggufs = find_gguf_models()
-    chosen = model_path or (ggufs[0]["path"] if ggufs else None)
-    if not chosen or not Path(chosen).is_file():
-        return {"status": "error", "error": "No .gguf model found on disk. Download one in Vault."}
-
+def start_llama_server(model_path: str | None = None, wait_sec: int = 30) -> dict:
+    LOCK_PATH = LOG_PATH.parent / "llama-server.lock"
     LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
-    log_f = open(LOG_PATH, "ab")
-    cmd = [
-        bin_path,
-        "-m", chosen,
-        "--host", LLAMA_HOST,
-        "--port", str(LLAMA_PORT),
-        "-c", "1536",
-        "-t", str(max(2, (os.cpu_count() or 4) // 2)),
-        "--no-mmap",
-        "--jinja",
-    ]
-    subprocess.Popen(
-        cmd,
-        stdout=log_f,
-        stderr=subprocess.STDOUT,
-        stdin=subprocess.DEVNULL,
-        start_new_session=True,
-    )
+    with open(LOCK_PATH, "w") as lock_f:
+        fcntl.flock(lock_f, fcntl.LOCK_EX)
+        health = check_health(timeout=1.0)
+        if health["running"]:
+            return {"status": "ok", "already_running": True, **health}
 
-    deadline = time.time() + wait_sec
-    while time.time() < deadline:
-        h = check_health(timeout=1.0)
-        if h["running"]:
-            return {"status": "ok", "started_model": Path(chosen).name, **h}
-        time.sleep(0.8)
+        bin_path = find_llama_binary()
+        if not bin_path:
+            return {"status": "error", "error": "llama-server binary not found in ~/.local/bin or PATH"}
 
-    return {
-        "status": "error",
-        "error": f"llama-server started with {Path(chosen).name} but did not become ready within {wait_sec}s. Check {LOG_PATH}.",
-    }
+        ggufs = find_gguf_models()
+        chosen = model_path or (ggufs[0]["path"] if ggufs else None)
+        if not chosen or not Path(chosen).is_file():
+            return {"status": "error", "error": "No .gguf model found on disk. Download one in Vault."}
+
+        log_f = open(LOG_PATH, "ab")
+        cmd = [
+            bin_path,
+            "-m", chosen,
+            "--host", LLAMA_HOST,
+            "--port", str(LLAMA_PORT),
+            "-c", "1536",
+            "-t", str(max(2, (os.cpu_count() or 4) // 2)),
+            "--load-mode", "none",
+            "--jinja",
+        ]
+        proc = subprocess.Popen(
+            cmd,
+            stdout=log_f,
+            stderr=subprocess.STDOUT,
+            stdin=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+        log_f.close()
+
+        deadline = time.time() + wait_sec
+        while time.time() < deadline:
+            if proc.poll() is not None:
+                return {
+                    "status": "error",
+                    "error": f"llama-server exited immediately with code {proc.returncode}. Check {LOG_PATH}.",
+                }
+            h = check_health(timeout=1.0)
+            if h["running"]:
+                return {"status": "ok", "started_model": Path(chosen).name, **h}
+            time.sleep(0.5)
+
+        return {
+            "status": "error",
+            "error": f"llama-server started with {Path(chosen).name} but did not become ready within {wait_sec}s. Check {LOG_PATH}.",
+        }
 
 
 def stop_llama_server() -> dict:

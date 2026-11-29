@@ -41,6 +41,7 @@ def search_earth_stac(bbox: list[float], collection: str = "sentinel-2-l2a", max
         catalog = pystac_client.Client.open(
             "https://planetarycomputer.microsoft.com/api/stac/v1",
             modifier=planetary_computer.sign_inplace,
+            timeout=10,
         )
         query_filter = {"eo:cloud_cover": {"lt": 25}} if "sentinel-2" in collection else {}
         search = catalog.search(

@@ -1,7 +1,28 @@
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Child, Command};
+use std::sync::Mutex;
+
+struct PhoneBridgeState(Mutex<Option<Child>>);
 
 fn resolve_python_core_dir() -> PathBuf {
+    if let Ok(exe) = std::env::current_exe() {
+        let mut cur = exe.parent().map(|p| p.to_path_buf());
+        while let Some(d) = cur {
+            let cand = d.join("python-core");
+            if cand.is_dir() {
+                return cand;
+            }
+            cur = d.parent().map(|p| p.to_path_buf());
+        }
+    }
+    if let Some(manifest) = option_env!("CARGO_MANIFEST_DIR") {
+        let mut p = PathBuf::from(manifest);
+        p.pop();
+        let cand = p.join("python-core");
+        if cand.is_dir() {
+            return cand;
+        }
+    }
     let mut dir = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     if dir.ends_with("src-tauri") {
         dir.pop();
@@ -197,19 +218,38 @@ async fn run_ml_discovery(lat: f64, lon: f64, zoom: f64, planet: String) -> Resu
 }
 
 #[tauri::command]
-async fn start_phone_bridge() -> Result<String, String> {
+async fn start_phone_bridge(state: tauri::State<'_, PhoneBridgeState>) -> Result<String, String> {
     let core_dir = resolve_python_core_dir();
     let py = resolve_python_bin(&core_dir);
-    let test_out = Command::new(&py)
-        .args(["phone_sensor_server.py", "--test"])
-        .current_dir(&core_dir)
-        .output()
-        .map_err(|e| format!("Failed to get LAN IP: {}", e))?;
+    let test_out = tauri::async_runtime::spawn_blocking({
+        let core_dir = core_dir.clone();
+        let py = py.clone();
+        move || {
+            Command::new(&py)
+                .args(["phone_sensor_server.py", "--test"])
+                .current_dir(&core_dir)
+                .output()
+        }
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+    .map_err(|e| format!("Failed to get LAN IP: {}", e))?;
 
-    let _ = Command::new(&py)
+    if !test_out.status.success() {
+        return Err(String::from_utf8_lossy(&test_out.stderr).to_string());
+    }
+
+    let mut guard = state.0.lock().map_err(|e| format!("Lock error: {}", e))?;
+    if let Some(mut old) = guard.take() {
+        let _ = old.kill();
+        let _ = old.wait();
+    }
+    let child = Command::new(&py)
         .args(["phone_sensor_server.py", "--port", "8765"])
         .current_dir(&core_dir)
-        .spawn();
+        .spawn()
+        .map_err(|e| format!("Failed to spawn phone_sensor_server: {}", e))?;
+    *guard = Some(child);
 
     Ok(String::from_utf8_lossy(&test_out.stdout).to_string())
 }
@@ -251,6 +291,7 @@ async fn stop_llama_server() -> Result<String, String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(PhoneBridgeState(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
             run_stac_scan,
             run_magnav_sim,

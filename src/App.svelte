@@ -162,6 +162,11 @@
   }
 
   async function handleDropPin(e: CustomEvent<{ lat: number; lon: number }>) {
+    if (scanMenuOpen) {
+      scanMenuOpen = false;
+      return;
+    }
+    if (ragLoading) return;
     const pLat = Number(e.detail.lat.toFixed(5));
     const pLon = Number(e.detail.lon.toFixed(5));
     reconPin = {
@@ -181,13 +186,11 @@
         ingestOnly: true,
       });
       const res = JSON.parse(raw);
-      if (res.place_name) {
-        reconPin = {
-          lat: pLat,
-          lon: pLon,
-          label: String(res.place_name).split(',')[0],
-        };
-      }
+      reconPin = {
+        lat: pLat,
+        lon: pLon,
+        label: res.place_name ? String(res.place_name).split(',')[0] : `${pLat.toFixed(2)}, ${pLon.toFixed(2)}`,
+      };
       chatMessages = [
         ...chatMessages,
         {
@@ -199,6 +202,7 @@
         },
       ];
     } catch (err) {
+      reconPin = { lat: pLat, lon: pLon, label: 'Pinned Spot' };
       statusError = `Pin Ingestion Error: ${err}`;
     } finally {
       ragLoading = false;
@@ -422,7 +426,7 @@
       } else if (act.type === 'drop_pin') {
         reconPin = { lat: act.lat, lon: act.lon, label: act.label || 'Agent Target' };
       } else if (act.type === 'enhance') {
-        if (!enhancedActive) await triggerEnhancer();
+        await triggerEnhancer();
       } else if (act.type === 'spectral_scan' && act.mode) {
         await triggerSpectralLens(act.mode);
       } else if (act.type === 'ml_discovery') {
@@ -434,6 +438,7 @@
   }
 
   async function sendChat(customQuery?: string) {
+    if (ragLoading) return;
     const q = (customQuery ?? chatInput).trim();
     if (!q) return;
     if (!customQuery) chatInput = '';
@@ -624,7 +629,7 @@
   </div>
 
   <!-- MINIMAL TOP TELEMETRY STRIP -->
-  <header class="absolute top-3 left-3 right-3 h-11 rounded-full bg-gray-950/75 backdrop-blur-xl border border-white/10 px-4 flex items-center justify-between shadow-2xl z-20">
+  <header class="absolute top-3 left-3 right-3 h-11 rounded-full bg-gray-950/95 border border-white/10 px-4 flex items-center justify-between shadow-2xl z-20">
     <div class="flex items-center gap-2.5">
       <ChakraLogo size={24} className="drop-shadow-[0_0_8px_rgba(34,211,238,0.5)]" />
       <span class="text-xs font-bold tracking-[0.2em] uppercase text-white">ChakraSat</span>
@@ -680,7 +685,7 @@
         </button>
 
         {#if scanMenuOpen}
-          <div class="absolute right-0 mt-2 w-48 rounded-xl bg-gray-950/95 backdrop-blur-2xl border border-white/15 p-1.5 shadow-2xl flex flex-col gap-1 text-[11px] font-mono z-40">
+          <div class="absolute right-0 mt-2 w-48 rounded-xl bg-gray-950/95 border border-white/15 p-1.5 shadow-2xl flex flex-col gap-1 text-[11px] font-mono z-40">
             <button on:click={triggerMlDiscovery} class="px-2.5 py-2 rounded-lg hover:bg-purple-500/20 text-left text-purple-200 flex items-center gap-2">
               <Radar class="w-3.5 h-3.5 text-purple-400" /> Auto ML Anomalies
             </button>
@@ -748,7 +753,7 @@
   <!-- LEFT-SIDE INTERACTIVE AI CHAT SIDEBAR (Collapsible) -->
   <div class="absolute top-16 bottom-3 left-3 z-20 flex items-start gap-2 pointer-events-none">
     {#if chatOpen}
-      <aside class="w-[375px] h-full rounded-2xl bg-gray-950/88 backdrop-blur-2xl border border-white/15 shadow-2xl flex flex-col overflow-hidden pointer-events-auto">
+      <aside class="w-[375px] h-full rounded-2xl bg-gray-950/95 border border-white/15 shadow-2xl flex flex-col overflow-hidden pointer-events-auto">
         <!-- Sidebar Header -->
         <div class="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 text-xs font-mono text-cyan-300">
@@ -792,7 +797,8 @@
             <div class="flex items-center gap-1.5">
               <button
                 on:click={() => sendChat(`Analyze this pinned place (${reconPin?.lat}, ${reconPin?.lon}) with high-res satellite view`)}
-                class="px-2 py-0.5 rounded bg-cyan-500 text-gray-950 font-bold text-[10px] hover:bg-cyan-400"
+                disabled={ragLoading}
+                class="px-2 py-0.5 rounded bg-cyan-500 text-gray-950 font-bold text-[10px] hover:bg-cyan-400 disabled:opacity-50"
               >
                 Inspect
               </button>
@@ -855,7 +861,7 @@
 
     <button
       on:click={() => (chatOpen = !chatOpen)}
-      class="pointer-events-auto mt-2 p-2 rounded-xl bg-gray-950/85 backdrop-blur-xl border border-white/15 text-gray-300 hover:text-white shadow-xl"
+      class="pointer-events-auto mt-2 p-2 rounded-xl bg-gray-950/95 border border-white/15 text-gray-300 hover:text-white shadow-xl"
       title={chatOpen ? 'Collapse AI Chat' : 'Open AI Chat'}
     >
       {#if chatOpen}
@@ -877,7 +883,7 @@
 
   <!-- FLOATING MAGNAV + LARGE SCANNABLE QR CARD -->
   {#if showMagNavBar && activePlanet === 'earth'}
-    <div class="absolute top-16 right-3 z-20 rounded-2xl bg-gray-950/92 backdrop-blur-2xl border border-amber-400/45 p-3.5 flex flex-col gap-3 text-xs shadow-2xl w-[360px]">
+    <div class="absolute top-16 right-3 z-20 rounded-2xl bg-gray-950/95 border border-amber-400/45 p-3.5 flex flex-col gap-3 text-xs shadow-2xl w-[360px]">
       <div class="flex items-center justify-between gap-2">
         <span class="text-amber-300 font-mono text-[11px] font-bold flex items-center gap-1.5">
           <Compass class="w-4 h-4" /> MAGNAV + PHONE SENSOR
@@ -929,7 +935,7 @@
 
   <!-- FLOATING TARGETS / K-MEANS PANEL (Bottom-Right when Scans Active) -->
   {#if discoverySegments.length > 0 || detectedTargets.length > 0}
-    <div class="absolute bottom-4 right-3 z-20 w-[300px] rounded-2xl bg-gray-950/90 backdrop-blur-2xl border border-white/15 p-3 shadow-2xl space-y-2.5">
+    <div class="absolute bottom-4 right-3 z-20 w-[300px] rounded-2xl bg-gray-950/95 border border-white/15 p-3 shadow-2xl space-y-2.5">
       <div class="flex items-center justify-between text-[10px] font-mono text-rose-300">
         <span>DETECTED TARGETS ({detectedTargets.length})</span>
         <button on:click={() => { detectedTargets = []; discoverySegments = []; globeRef?.clearEnhancedOverlay(); activeLens = null; }} class="text-gray-400 hover:text-white">
@@ -962,7 +968,7 @@
 
   <!-- FLOATING HUGGING FACE MODEL VAULT MODAL -->
   {#if showVaultModal}
-    <div class="absolute inset-0 bg-black/60 backdrop-blur-sm z-30 flex items-center justify-center p-4">
+    <div class="absolute inset-0 bg-black/75 z-30 flex items-center justify-center p-4">
       <div class="w-full max-w-md rounded-2xl bg-gray-950 border border-white/15 p-5 space-y-4 shadow-2xl">
         <div class="flex items-center justify-between border-b border-white/10 pb-3">
           <div class="flex items-center gap-2 text-sm font-bold text-white">

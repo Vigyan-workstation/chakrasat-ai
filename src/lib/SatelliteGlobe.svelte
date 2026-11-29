@@ -39,6 +39,11 @@
   let map: maplibregl.Map;
   let activeMarkers: maplibregl.Marker[] = [];
   let satInterval: ReturnType<typeof setInterval>;
+  let lastPlanet: 'earth' | 'moon' | 'mars' = planet;
+  let lastTerrainKey = '';
+  let parsedSats: Array<{ name: string; satrec: satellite.SatRec }> = [];
+  let satCleared = false;
+  let telemetryRaf = 0;
 
   const PLANET_SOURCES = {
     earth: {
@@ -113,11 +118,15 @@
   function ensureDynamicLayers() {
     if (!map || !map.isStyleLoaded()) return;
 
-    // 3D Terrain DEM on Earth
-    if (planet === 'earth' && enableTerrain && map.getSource('terrain-dem')) {
-      map.setTerrain({ source: 'terrain-dem', exaggeration: 1.6 });
-    } else {
-      map.setTerrain(null);
+    // 3D Terrain DEM on Earth (only update when planet or enableTerrain actually changes)
+    const terrainKey = `${planet}:${enableTerrain}`;
+    if (terrainKey !== lastTerrainKey) {
+      lastTerrainKey = terrainKey;
+      if (planet === 'earth' && enableTerrain && map.getSource('terrain-dem')) {
+        map.setTerrain({ source: 'terrain-dem', exaggeration: 1.6 });
+      } else {
+        map.setTerrain(null);
+      }
     }
 
     // Live SGP4 Satellites GeoJSON Source
@@ -258,24 +267,35 @@
     }
   }
 
+  $: parsedSats = (tleList || []).flatMap((sat) => {
+    try {
+      return [{ name: sat.name, satrec: satellite.twoline2satrec(sat.line1, sat.line2) }];
+    } catch {
+      return [];
+    }
+  });
+
   function updateSatellites() {
     if (!map || !map.getSource('live-satellites')) return;
-    if (planet !== 'earth' || !enableOrbits || !tleList.length) {
-      (map.getSource('live-satellites') as maplibregl.GeoJSONSource).setData({
-        type: 'FeatureCollection',
-        features: [],
-      });
+    if (planet !== 'earth' || !enableOrbits || !parsedSats.length) {
+      if (!satCleared) {
+        satCleared = true;
+        (map.getSource('live-satellites') as maplibregl.GeoJSONSource).setData({
+          type: 'FeatureCollection',
+          features: [],
+        });
+      }
       return;
     }
 
+    satCleared = false;
     const now = new Date();
     const gmst = satellite.gstime(now);
     const features: any[] = [];
 
-    for (const sat of tleList) {
+    for (const sat of parsedSats) {
       try {
-        const satrec = satellite.twoline2satrec(sat.line1, sat.line2);
-        const posVel = satellite.propagate(satrec, now);
+        const posVel = satellite.propagate(sat.satrec, now);
         if (posVel && posVel.position && typeof posVel.position !== 'boolean') {
           const gd = satellite.eciToGeodetic(posVel.position, gmst);
           const lon = satellite.degreesLong(gd.longitude);
@@ -389,10 +409,8 @@
   ) {
     if (!map) return;
     const apply = () => {
-      // Switch to mercator projection when projecting high-res image overlays so WebGL renders pixel-perfectly
-      if (map.getZoom() >= 6) {
-        try { map.setProjection({ type: 'mercator' }); } catch {}
-      }
+      // Always switch to mercator projection when projecting high-res image overlays so WebGL renders pixel-perfectly
+      try { map.setProjection({ type: 'mercator' }); } catch {}
       if (map.getLayer('enhanced-border-layer')) map.removeLayer('enhanced-border-layer');
       if (map.getSource('enhanced-border')) map.removeSource('enhanced-border');
       if (map.getLayer('enhanced-overlay-layer')) map.removeLayer('enhanced-overlay-layer');
@@ -460,9 +478,8 @@
       const el = document.createElement('div');
       el.className = 'relative flex items-center justify-center cursor-pointer group';
       el.innerHTML = `
-        <span class="absolute w-5 h-5 rounded-full animate-ping opacity-35" style="background-color: ${item.color || '#22d3ee'}"></span>
-        <span class="w-2.5 h-2.5 rounded-full border border-white shadow-lg" style="background-color: ${item.color || '#22d3ee'}"></span>
-        <span class="absolute left-4 px-1.5 py-0.5 rounded bg-gray-950/90 border border-white/15 text-[9px] font-mono text-white whitespace-nowrap opacity-80 group-hover:opacity-100 pointer-events-none">
+        <span class="w-3 h-3 rounded-full border-2 border-white shadow-lg" style="background-color: ${item.color || '#22d3ee'}"></span>
+        <span class="absolute left-4 px-1.5 py-0.5 rounded bg-gray-950/90 border border-white/15 text-[9px] font-mono text-white whitespace-nowrap opacity-85 group-hover:opacity-100 pointer-events-none">
           ${item.label}
         </span>
       `;
@@ -479,7 +496,10 @@
     }
   }
 
-  $: if (map && planet) {
+  $: if (map && planet !== lastPlanet) {
+    lastPlanet = planet;
+    lastTerrainKey = '';
+    satCleared = false;
     map.setStyle(buildStyle(planet));
     map.once('styledata', () => {
       ensureDynamicLayers();
@@ -489,7 +509,7 @@
     });
   }
 
-  $: if (map && (enableTerrain !== undefined || enableOrbits !== undefined || enableMagHeatmap !== undefined || tleList)) {
+  $: if (map && (enableTerrain !== undefined || enableOrbits !== undefined || enableMagHeatmap !== undefined || parsedSats)) {
     ensureDynamicLayers();
     if (map.getLayer('mag-heatmap-layer')) {
       map.setLayoutProperty(
@@ -501,20 +521,23 @@
     updateSatellites();
   }
 
-  $: if (map && detectedTargets) {
+  function syncDetections(targets: Array<{ lat: number; lon: number; label: string }>) {
     detectionMarkers.forEach((m) => m.remove());
     detectionMarkers = [];
-    for (const d of detectedTargets) {
+    for (const d of targets) {
       const el = document.createElement('div');
       el.className = 'relative flex items-center justify-center pointer-events-none';
       el.innerHTML = `
-        <span class="absolute w-6 h-6 rounded-full bg-rose-500 animate-ping opacity-55"></span>
-        <span class="w-3 h-3 rounded-full bg-rose-500 border border-white shadow-[0_0_10px_#f43f5e]"></span>
-        <span class="absolute left-4 px-1.5 py-0.5 rounded bg-rose-950/90 border border-rose-400/50 text-[9px] font-mono text-rose-200 whitespace-nowrap">${d.label}</span>
+        <span class="w-3.5 h-3.5 rounded-full bg-rose-500 border-2 border-white shadow-[0_0_8px_#f43f5e]"></span>
+        <span class="absolute left-4 px-1.5 py-0.5 rounded bg-rose-950/95 border border-rose-400/50 text-[9px] font-mono text-rose-200 whitespace-nowrap">${d.label}</span>
       `;
       const m = new maplibregl.Marker({ element: el }).setLngLat([d.lon, d.lat]).addTo(map);
       detectionMarkers.push(m);
     }
+  }
+
+  $: if (map && detectedTargets) {
+    syncDetections(detectedTargets);
   }
 
   function updateMeasureGeoJSON() {
@@ -552,25 +575,28 @@
     renderMarkers();
   }
 
-  $: if (map) {
+  function syncReconPin(pin: { lat: number; lon: number; label: string } | null) {
     if (reconMarker) {
       reconMarker.remove();
       reconMarker = null;
     }
-    if (reconPin) {
+    if (pin) {
       const el = document.createElement('div');
       el.className = 'relative flex items-center justify-center pointer-events-none';
       el.innerHTML = `
-        <span class="absolute w-7 h-7 rounded-full border-2 border-cyan-400 animate-ping opacity-60"></span>
-        <span class="w-3.5 h-3.5 rounded-full bg-cyan-400 border-2 border-white shadow-[0_0_12px_#22d3ee]"></span>
-        <span class="absolute left-5 px-2 py-0.5 rounded bg-cyan-950/90 border border-cyan-400/50 text-[10px] font-mono text-cyan-200 whitespace-nowrap">
-          📌 ${reconPin.label} (${reconPin.lat.toFixed(2)}°, ${reconPin.lon.toFixed(2)}°)
+        <span class="w-4 h-4 rounded-full bg-cyan-400 border-2 border-white shadow-[0_0_10px_#22d3ee]"></span>
+        <span class="absolute left-5 px-2 py-0.5 rounded bg-cyan-950/95 border border-cyan-400/50 text-[10px] font-mono text-cyan-200 whitespace-nowrap">
+          📌 ${pin.label} (${pin.lat.toFixed(2)}°, ${pin.lon.toFixed(2)}°)
         </span>
       `;
       reconMarker = new maplibregl.Marker({ element: el })
-        .setLngLat([reconPin.lon, reconPin.lat])
+        .setLngLat([pin.lon, pin.lat])
         .addTo(map);
     }
+  }
+
+  $: if (map) {
+    syncReconPin(reconPin);
   }
 
   onMount(() => {
@@ -582,7 +608,6 @@
       maxZoom: 21,
       pitch: 22,
       maxPitch: 80,
-      canvasContextAttributes: { preserveDrawingBuffer: true },
     });
 
     map.on('load', () => {
@@ -602,10 +627,16 @@
     });
 
     map.on('mousemove', (e) => {
-      dispatch('telemetry', {
-        lat: e.lngLat.lat.toFixed(4),
-        lon: e.lngLat.lng.toFixed(4),
-        zoom: map.getZoom().toFixed(2),
+      if (telemetryRaf) return;
+      const latStr = e.lngLat.lat.toFixed(4);
+      const lonStr = e.lngLat.lng.toFixed(4);
+      telemetryRaf = requestAnimationFrame(() => {
+        telemetryRaf = 0;
+        dispatch('telemetry', {
+          lat: latStr,
+          lon: lonStr,
+          zoom: map.getZoom().toFixed(2),
+        });
       });
     });
 
@@ -625,35 +656,23 @@
       });
     });
 
-    satInterval = setInterval(updateSatellites, 1000);
+    satInterval = setInterval(updateSatellites, 5000);
   });
 
   onDestroy(() => {
     if (satInterval) clearInterval(satInterval);
+    if (telemetryRaf) cancelAnimationFrame(telemetryRaf);
     activeMarkers.forEach((m) => m.remove());
     if (map) map.remove();
   });
 </script>
 
 <div class="relative w-full h-full bg-[#020617] overflow-hidden">
-  <!-- SVG Convolution Unsharp Filter for Instant On-Globe Sharpening -->
-  <svg class="hidden" width="0" height="0">
-    <defs>
-      <filter id="chakrasat-sharpen">
-        <feConvolveMatrix
-          order="3"
-          preserveAlpha="true"
-          kernelMatrix="0 -1 0 -1 5.2 -1 0 -1 0"
-        />
-      </filter>
-    </defs>
-  </svg>
   <!-- Subtle Deep-Space Starfield Backdrop -->
   <div class="absolute inset-0 pointer-events-none opacity-45" style="background-image: radial-gradient(1px 1px at 15% 25%, #fff 100%, transparent), radial-gradient(1.5px 1.5px at 72% 18%, #67e8f9 100%, transparent), radial-gradient(1px 1px at 85% 65%, #fff 100%, transparent), radial-gradient(1px 1px at 32% 78%, #93c5fd 100%, transparent), radial-gradient(1.5px 1.5px at 48% 12%, #fff 100%, transparent), radial-gradient(1px 1px at 90% 30%, #fbbf24 100%, transparent); background-size: 320px 320px;"></div>
   <div
     bind:this={container}
-    class="relative w-full h-full transition-all duration-300 {magnavActive || measureActive ? 'cursor-crosshair' : ''}"
-    style={sharpenGlobe ? 'filter: url(#chakrasat-sharpen) contrast(1.12) saturate(1.12);' : ''}
+    class="relative w-full h-full {magnavActive || measureActive ? 'cursor-crosshair' : ''}"
   ></div>
 </div>
 

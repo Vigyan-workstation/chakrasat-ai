@@ -105,8 +105,7 @@ def run_ml_discovery(lat: float, lon: float, zoom: float, planet: str = "earth")
                 if M["m00"] > 0:
                     cx = M["m10"] / M["m00"] * (w / 128.0)
                     cy = M["m01"] / M["m00"] * (h / 128.0)
-                    a_lon = lon_w + (cx / w) * (lon_e - lon_w)
-                    a_lat = lat_n + (cy / h) * (lat_s - lat_n)
+                    a_lat, a_lon = num2deg(x0 + (cx / 256.0), y0 + (cy / 256.0), z)
                     conf = round(float(np.clip(scores[int(M["m01"]/M["m00"])*128 + int(M["m10"]/M["m00"])] * 100 + 85, 80, 99.9)), 1)
                     anomalies.append({
                         "lat": round(a_lat, 5),
