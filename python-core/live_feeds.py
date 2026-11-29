@@ -8,7 +8,9 @@ Supports:
   - asteroids: JPL SBDB Near-Earth Object close approaches
 """
 import argparse
+import datetime
 import json
+import math
 import requests
 
 
@@ -154,9 +156,77 @@ def fetch_asteroids(limit: int = 10) -> dict:
         return {"status": "error", "error": str(e), "asteroids": []}
 
 
+def compute_solar_elevation(lat: float, lon: float) -> dict:
+    now = datetime.datetime.now(datetime.timezone.utc)
+    doy = now.timetuple().tm_yday
+    utc_hours = now.hour + now.minute / 60.0 + now.second / 3600.0
+    decl = math.radians(23.44) * math.sin(math.radians((360.0 / 365.0) * (doy - 81)))
+    solar_time = (utc_hours + lon / 15.0) % 24.0
+    ha = math.radians((solar_time - 12.0) * 15.0)
+    lat_r = math.radians(lat)
+    sin_el = math.sin(lat_r) * math.sin(decl) + math.cos(lat_r) * math.cos(decl) * math.cos(ha)
+    el_deg = round(math.degrees(math.asin(max(-1.0, min(1.0, sin_el)))), 1)
+    return {
+        "solar_elevation_deg": el_deg,
+        "local_solar_time": f"{int(solar_time):02d}:{int((solar_time % 1)*60):02d}",
+        "daylight": el_deg > 0,
+    }
+
+
+def fetch_pin_env(lat: float, lon: float) -> dict:
+    solar = compute_solar_elevation(lat, lon)
+    try:
+        r = requests.get(
+            "https://api.open-meteo.com/v1/forecast",
+            params={
+                "latitude": round(lat, 4),
+                "longitude": round(lon, 4),
+                "current": "temperature_2m,cloud_cover,wind_speed_10m,wind_direction_10m",
+                "wind_speed_unit": "kn",
+            },
+            timeout=6,
+        )
+        r.raise_for_status()
+        cur = r.json().get("current", {})
+        return {
+            "status": "ok",
+            "temp_c": cur.get("temperature_2m"),
+            "cloud_pct": cur.get("cloud_cover"),
+            "wind_kt": cur.get("wind_speed_10m"),
+            "wind_dir": cur.get("wind_direction_10m"),
+            **solar,
+        }
+    except Exception as e:
+        return {"status": "ok", "weather_error": str(e), **solar}
+
+
+def fetch_geocode(query: str) -> dict:
+    try:
+        r = requests.get(
+            "https://nominatim.openstreetmap.org/search",
+            params={"q": query, "format": "json", "limit": 5},
+            headers={"User-Agent": "ChakraSatAI/7.0 (research@experimentlab.in)"},
+            timeout=6,
+        )
+        r.raise_for_status()
+        hits = [
+            {
+                "label": h.get("display_name", query),
+                "short": h.get("display_name", query).split(",")[0],
+                "lat": float(h["lat"]),
+                "lon": float(h["lon"]),
+                "planet": "earth",
+            }
+            for h in r.json()
+        ]
+        return {"status": "ok", "results": hits}
+    except Exception as e:
+        return {"status": "error", "error": str(e), "results": []}
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--feed", choices=["planes", "earthquakes", "aurora", "eonet", "asteroids"], required=True)
+    parser.add_argument("--feed", choices=["planes", "earthquakes", "aurora", "eonet", "asteroids", "pin_env", "geocode"], required=True)
     parser.add_argument("--lat", type=float, default=18.97)
     parser.add_argument("--lon", type=float, default=72.82)
     parser.add_argument("--extra", type=str, default="")
@@ -172,3 +242,7 @@ if __name__ == "__main__":
         print(json.dumps(fetch_eonet(args.extra or "wildfires,volcanoes,severeStorms,seaLakeIce")))
     elif args.feed == "asteroids":
         print(json.dumps(fetch_asteroids()))
+    elif args.feed == "pin_env":
+        print(json.dumps(fetch_pin_env(args.lat, args.lon)))
+    elif args.feed == "geocode":
+        print(json.dumps(fetch_geocode(args.extra)))

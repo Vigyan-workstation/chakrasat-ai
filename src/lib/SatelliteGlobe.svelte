@@ -14,27 +14,22 @@
   export let liveQuakes: Array<{ lat: number; lon: number; mag: number; depth_km: number; place: string }> = [];
   export let liveAurora: Array<{ lat: number; lon: number; prob: number }> = [];
 
-  // On-Globe MagNav state
-  export let magnavActive = false;
-  export let magnavPoints: Array<[number, number]> = []; // [lon, lat] A and B
-  export let magnavParticleStep: {
-    true_pos?: [number, number];
-    est_pos?: [number, number];
-    particle_cloud?: Array<[number, number]>;
-  } | null = null;
-
-  // User-dropped Recon Pin
+  // User-dropped Recon Pin & Bookmarks
   export let reconPin: { lat: number; lon: number; label: string } | null = null;
   let reconMarker: maplibregl.Marker | null = null;
+  export let bookmarks: Array<{ id: string; planet: string; lat: number; lon: number; label: string }> = [];
+  let bookmarkMarkers: maplibregl.Marker[] = [];
 
   // Measure Distance mode
   export let measureActive = false;
   export let measurePoints: Array<[number, number]> = [];
 
-  // Spectral Detection Targets (Maritime Vessels / Disasters) & Magnetic Heatmap
+  // Spectral Detection Targets, EONET Events & Solar Terminator
   export let detectedTargets: Array<{ lat: number; lon: number; label: string }> = [];
-  export let enableMagHeatmap = false;
+  export let eonetEvents: Array<{ lat: number; lon: number; label: string }> = [];
+  export let showTerminator = false;
   let detectionMarkers: maplibregl.Marker[] = [];
+  let eonetMarkers: maplibregl.Marker[] = [];
 
   const dispatch = createEventDispatcher();
 
@@ -268,43 +263,39 @@
       });
     }
 
-    // Crustal Magnetic Anomaly Heatmap Layer (EMAG2 Global Grid approximation)
-    if (!map.getSource('mag-heatmap')) {
-      const magFeatures: any[] = [];
-      for (let la = -60; la <= 70; la += 10) {
-        for (let lo = -180; lo < 180; lo += 15) {
-          const anom = Math.abs(Math.sin((la * 6 * Math.PI) / 180) * Math.cos((lo * 5 * Math.PI) / 180));
-          magFeatures.push({
-            type: 'Feature',
-            geometry: { type: 'Point', coordinates: [lo, la] },
-            properties: { intensity: anom },
-          });
-        }
-      }
-      map.addSource('mag-heatmap', {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: magFeatures },
+    // Solar Terminator (Night Shadow Polygon on Earth)
+    if (!map.getSource('solar-terminator')) {
+      map.addSource('solar-terminator', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({
+        id: 'solar-terminator-fill',
+        type: 'fill',
+        source: 'solar-terminator',
+        paint: { 'fill-color': '#020617', 'fill-opacity': 0.48 },
+      });
+    }
+
+    // User Drag-and-Drop GeoJSON Layer
+    if (!map.getSource('user-geojson')) {
+      map.addSource('user-geojson', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({
+        id: 'user-geojson-fill',
+        type: 'fill',
+        source: 'user-geojson',
+        filter: ['==', '$type', 'Polygon'],
+        paint: { 'fill-color': '#a855f7', 'fill-opacity': 0.28 },
       });
       map.addLayer({
-        id: 'mag-heatmap-layer',
-        type: 'heatmap',
-        source: 'mag-heatmap',
-        layout: { visibility: enableMagHeatmap && planet === 'earth' ? 'visible' : 'none' },
-        paint: {
-          'heatmap-weight': ['get', 'intensity'],
-          'heatmap-intensity': 1.2,
-          'heatmap-radius': 45,
-          'heatmap-opacity': 0.55,
-          'heatmap-color': [
-            'interpolate',
-            ['linear'],
-            ['heatmap-density'],
-            0, 'rgba(0,0,0,0)',
-            0.3, 'rgba(59,130,246,0.4)',
-            0.6, 'rgba(245,158,11,0.65)',
-            1, 'rgba(239,68,68,0.85)',
-          ],
-        },
+        id: 'user-geojson-line',
+        type: 'line',
+        source: 'user-geojson',
+        paint: { 'line-color': '#c084fc', 'line-width': 2 },
+      });
+      map.addLayer({
+        id: 'user-geojson-pts',
+        type: 'circle',
+        source: 'user-geojson',
+        filter: ['==', '$type', 'Point'],
+        paint: { 'circle-radius': 5, 'circle-color': '#c084fc', 'circle-stroke-width': 1.2, 'circle-stroke-color': '#fff' },
       });
     }
 
@@ -394,36 +385,6 @@
         },
       });
     }
-
-    // On-Globe MagNav Layer
-    if (!map.getSource('magnav-layer')) {
-      map.addSource('magnav-layer', {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: [] },
-      });
-      map.addLayer({
-        id: 'magnav-line',
-        type: 'line',
-        source: 'magnav-layer',
-        filter: ['==', '$type', 'LineString'],
-        paint: {
-          'line-color': '#f59e0b',
-          'line-width': 2.5,
-          'line-dasharray': [2, 2],
-        },
-      });
-      map.addLayer({
-        id: 'magnav-points',
-        type: 'circle',
-        source: 'magnav-layer',
-        filter: ['==', '$type', 'Point'],
-        paint: {
-          'circle-radius': ['get', 'radius'],
-          'circle-color': ['get', 'color'],
-          'circle-opacity': ['get', 'opacity'],
-        },
-      });
-    }
   }
 
   $: parsedSats = (tleList || []).flatMap((sat) => {
@@ -476,67 +437,41 @@
     });
   }
 
-  function updateMagNavGeoJSON() {
-    if (!map || !map.getSource('magnav-layer')) return;
-    const features: any[] = [];
-
-    if (magnavPoints.length === 2) {
-      features.push({
-        type: 'Feature',
-        geometry: { type: 'LineString', coordinates: magnavPoints },
-        properties: {},
-      });
+  function buildTerminatorRing(): Array<[number, number]> {
+    const now = new Date();
+    const start = new Date(Date.UTC(now.getUTCFullYear(), 0, 0));
+    const doy = Math.floor((now.getTime() - start.getTime()) / 86400000);
+    const utcHours = now.getUTCHours() + now.getUTCMinutes() / 60;
+    const decl = (23.44 * Math.PI / 180) * Math.sin(((360 / 365) * (doy - 81)) * Math.PI / 180);
+    const sunLon = (12 - utcHours) * 15;
+    const pts: Array<[number, number]> = [];
+    for (let lon = -180; lon <= 180; lon += 6) {
+      const ha = ((lon - sunLon) * Math.PI) / 180;
+      const lat = Math.atan(-Math.cos(ha) / Math.tan(decl || 0.001)) * (180 / Math.PI);
+      pts.push([lon, Math.max(-85, Math.min(85, lat))]);
     }
-    for (const pt of magnavPoints) {
-      features.push({
-        type: 'Feature',
-        geometry: { type: 'Point', coordinates: pt },
-        properties: { radius: 6, color: '#22d3ee', opacity: 0.95 },
-      });
-    }
+    const nightPole = decl >= 0 ? -85 : 85;
+    return [...pts, [180, nightPole], [-180, nightPole], pts[0]];
+  }
 
-    if (magnavPoints.length === 2 && magnavParticleStep) {
-      const [lonA, latA] = magnavPoints[0];
-      const [lonB, latB] = magnavPoints[1];
-      const mapCoord = (x: number, y: number): [number, number] => [
-        lonA + (lonB - lonA) * (x / 100.0),
-        latA + (latB - latA) * (y / 100.0),
-      ];
-
-      if (magnavParticleStep.particle_cloud) {
-        for (const p of magnavParticleStep.particle_cloud) {
-          features.push({
-            type: 'Feature',
-            geometry: { type: 'Point', coordinates: mapCoord(p[0], p[1]) },
-            properties: { radius: 2.5, color: '#fbbf24', opacity: 0.55 },
-          });
-        }
-      }
-      if (magnavParticleStep.true_pos) {
-        features.push({
-          type: 'Feature',
-          geometry: {
-            type: 'Point',
-            coordinates: mapCoord(magnavParticleStep.true_pos[0], magnavParticleStep.true_pos[1]),
-          },
-          properties: { radius: 5.5, color: '#38bdf8', opacity: 1.0 },
-        });
-      }
-      if (magnavParticleStep.est_pos) {
-        features.push({
-          type: 'Feature',
-          geometry: {
-            type: 'Point',
-            coordinates: mapCoord(magnavParticleStep.est_pos[0], magnavParticleStep.est_pos[1]),
-          },
-          properties: { radius: 7.0, color: '#10b981', opacity: 0.9 },
-        });
-      }
-    }
-
-    (map.getSource('magnav-layer') as maplibregl.GeoJSONSource).setData({
+  $: if (map && map.getSource('solar-terminator')) {
+    (map.getSource('solar-terminator') as maplibregl.GeoJSONSource).setData({
       type: 'FeatureCollection',
-      features,
+      features: showTerminator && planet === 'earth'
+        ? [{ type: 'Feature', geometry: { type: 'Polygon', coordinates: [buildTerminatorRing()] }, properties: {} }]
+        : [],
+    });
+  }
+
+  function handleDropFile(ev: DragEvent) {
+    ev.preventDefault();
+    const file = ev.dataTransfer?.files?.[0];
+    if (!file || !map?.getSource('user-geojson')) return;
+    file.text().then((txt) => {
+      try {
+        const geo = JSON.parse(txt);
+        (map.getSource('user-geojson') as maplibregl.GeoJSONSource).setData(geo);
+      } catch {}
     });
   }
 
@@ -580,6 +515,7 @@
         url: dataUrl,
         coordinates,
       });
+      const beforeLayer = map.getLayer('live-satellites-glow') ? 'live-satellites-glow' : undefined;
       map.addLayer({
         id: 'enhanced-overlay-layer',
         type: 'raster',
@@ -589,7 +525,7 @@
           'raster-fade-duration': 150,
           'raster-resampling': 'linear',
         },
-      });
+      }, beforeLayer);
 
       const ring = [...coordinates, coordinates[0]];
       map.addSource('enhanced-border', {
@@ -664,19 +600,11 @@
       ensureDynamicLayers();
       renderMarkers();
       updateSatellites();
-      updateMagNavGeoJSON();
     });
   }
 
-  $: if (map && (enableTerrain !== undefined || enableOrbits !== undefined || enableMagHeatmap !== undefined || parsedSats)) {
+  $: if (map && (enableTerrain !== undefined || enableOrbits !== undefined || parsedSats)) {
     ensureDynamicLayers();
-    if (map.getLayer('mag-heatmap-layer')) {
-      map.setLayoutProperty(
-        'mag-heatmap-layer',
-        'visibility',
-        enableMagHeatmap && planet === 'earth' ? 'visible' : 'none'
-      );
-    }
     updateSatellites();
   }
 
@@ -701,7 +629,7 @@
       features: planet === 'earth' ? (livePlanes || []).map((p) => ({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
-        properties: { label: `${p.callsign} (${Math.round(p.alt_ft / 100)}FL)` },
+        properties: { label: `${p.callsign} (${Math.round(p.alt_ft / 100)}FL)`, callsign: p.callsign, alt_ft: p.alt_ft, speed_kt: p.speed_kt, track: p.track, type: p.type },
       })) : [],
     });
   }
@@ -712,7 +640,7 @@
       features: planet === 'earth' ? (liveQuakes || []).map((q) => ({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: [q.lon, q.lat] },
-        properties: { mag: q.mag, label: `M${q.mag} ${q.place.slice(0, 20)}` },
+        properties: { mag: q.mag, depth_km: q.depth_km, place: q.place, label: `M${q.mag} ${q.place.slice(0, 20)}` },
       })) : [],
     });
   }
@@ -735,7 +663,7 @@
   function updateMeasureGeoJSON() {
     if (!map || !map.getSource('measure-layer')) return;
     const features: any[] = [];
-    if (measurePoints.length === 2) {
+    if (measurePoints.length >= 2) {
       features.push({
         type: 'Feature',
         geometry: { type: 'LineString', coordinates: measurePoints },
@@ -755,13 +683,42 @@
     });
   }
 
-  $: if (map && measurePoints) {
-    updateMeasureGeoJSON();
+  function syncEonet(evts: Array<{ lat: number; lon: number; label: string }>) {
+    eonetMarkers.forEach((m) => m.remove());
+    eonetMarkers = [];
+    for (const d of evts) {
+      const el = document.createElement('div');
+      el.className = 'relative flex items-center justify-center pointer-events-none';
+      el.innerHTML = `
+        <span class="w-3 h-3 rounded-full bg-amber-500 border-2 border-white shadow-[0_0_8px_#f59e0b]"></span>
+        <span class="absolute left-4 px-1.5 py-0.5 rounded bg-amber-950/95 border border-amber-400/50 text-[9px] font-mono text-amber-200 whitespace-nowrap">${d.label}</span>
+      `;
+      eonetMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([d.lon, d.lat]).addTo(map));
+    }
   }
 
-  $: if (map && (magnavPoints || magnavParticleStep)) {
-    updateMagNavGeoJSON();
+  function syncBookmarks(bms: Array<{ id: string; planet: string; lat: number; lon: number; label: string }>) {
+    bookmarkMarkers.forEach((m) => m.remove());
+    bookmarkMarkers = [];
+    for (const b of bms) {
+      if (b.planet !== planet) continue;
+      const el = document.createElement('div');
+      el.className = 'relative flex items-center justify-center cursor-pointer';
+      el.innerHTML = `
+        <span class="w-3 h-3 rounded-sm rotate-45 bg-emerald-400 border border-white"></span>
+        <span class="absolute left-4 px-1.5 py-0.5 rounded bg-emerald-950/95 border border-emerald-400/40 text-[9px] font-mono text-emerald-200 whitespace-nowrap">${b.label}</span>
+      `;
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        dispatch('dropPin', { lat: b.lat, lon: b.lon, elevation_m: null });
+      });
+      bookmarkMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([b.lon, b.lat]).addTo(map));
+    }
   }
+
+  $: if (map && measurePoints) updateMeasureGeoJSON();
+  $: if (map && eonetEvents) syncEonet(eonetEvents);
+  $: if (map && bookmarks) syncBookmarks(bookmarks);
 
   $: if (map && markers) {
     renderMarkers();
@@ -806,15 +763,41 @@
       ensureDynamicLayers();
       renderMarkers();
       updateSatellites();
+
+      const popup = new maplibregl.Popup({ closeButton: true, closeOnClick: true, className: 'chakrasat-popup' });
+      for (const layerId of ['live-planes-dot', 'live-quakes-circle', 'live-satellites-dot']) {
+        map.on('mouseenter', layerId, () => { map.getCanvas().style.cursor = 'pointer'; });
+        map.on('mouseleave', layerId, () => { map.getCanvas().style.cursor = ''; });
+        map.on('click', layerId, (ev) => {
+          const feat = ev.features?.[0];
+          if (!feat) return;
+          const p = feat.properties || {};
+          const coords = (feat.geometry as any).coordinates;
+          let html = '';
+          if (layerId === 'live-planes-dot') {
+            html = `<div class="text-[11px] font-mono"><b>${p.callsign}</b> (${p.type})<br/>Alt: ${p.alt_ft} ft • Spd: ${p.speed_kt} kt • Hdg: ${p.track}°</div>`;
+          } else if (layerId === 'live-quakes-circle') {
+            html = `<div class="text-[11px] font-mono"><b>M${p.mag} Earthquake</b><br/>${p.place}<br/>Depth: ${p.depth_km} km</div>`;
+          } else {
+            html = `<div class="text-[11px] font-mono"><b>${p.name}</b><br/>Alt: ${p.alt} km (SGP4 Live)</div>`;
+          }
+          popup.setLngLat(coords).setHTML(html).addTo(map);
+        });
+      }
     });
 
     map.on('click', (e) => {
       if (measureActive) {
         dispatch('measureClick', { lat: e.lngLat.lat, lon: e.lngLat.lng });
-      } else if (magnavActive && planet === 'earth') {
-        dispatch('mapClick', { lat: e.lngLat.lat, lon: e.lngLat.lng });
       } else {
-        dispatch('dropPin', { lat: e.lngLat.lat, lon: e.lngLat.lng });
+        const hit = map.queryRenderedFeatures(e.point, { layers: ['live-planes-dot', 'live-quakes-circle', 'live-satellites-dot'].filter((id) => map.getLayer(id)) });
+        if (hit.length) return;
+        let elev: number | null = null;
+        try {
+          const v = map.queryTerrainElevation(e.lngLat);
+          if (typeof v === 'number' && !Number.isNaN(v)) elev = Math.round(v);
+        } catch {}
+        dispatch('dropPin', { lat: e.lngLat.lat, lon: e.lngLat.lng, elevation_m: elev });
       }
     });
 
@@ -859,12 +842,17 @@
   });
 </script>
 
-<div class="relative w-full h-full bg-[#020617] overflow-hidden">
+<div
+  class="relative w-full h-full bg-[#020617] overflow-hidden"
+  role="application"
+  on:dragover|preventDefault
+  on:drop={handleDropFile}
+>
   <!-- Subtle Deep-Space Starfield Backdrop -->
   <div class="absolute inset-0 pointer-events-none opacity-45" style="background-image: radial-gradient(1px 1px at 15% 25%, #fff 100%, transparent), radial-gradient(1.5px 1.5px at 72% 18%, #67e8f9 100%, transparent), radial-gradient(1px 1px at 85% 65%, #fff 100%, transparent), radial-gradient(1px 1px at 32% 78%, #93c5fd 100%, transparent), radial-gradient(1.5px 1.5px at 48% 12%, #fff 100%, transparent), radial-gradient(1px 1px at 90% 30%, #fbbf24 100%, transparent); background-size: 320px 320px;"></div>
   <div
     bind:this={container}
-    class="relative w-full h-full {magnavActive || measureActive ? 'cursor-crosshair' : ''}"
+    class="relative w-full h-full {measureActive ? 'cursor-crosshair' : ''}"
   ></div>
 </div>
 

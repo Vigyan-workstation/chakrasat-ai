@@ -12,7 +12,7 @@ import requests
 from stac_fetcher import search_earth_stac
 from enhancer import enhance_tile_at
 from llama_manager import check_health, find_gguf_models, start_llama_server
-from live_feeds import fetch_asteroids
+from live_feeds import fetch_asteroids, fetch_pin_env
 
 DB_PATH = Path.home() / ".local" / "share" / "chakrasat-ai" / "chakrasat_spatial.duckdb"
 LLAMA_SERVER_URL = "http://127.0.0.1:8080/v1/chat/completions"
@@ -34,8 +34,8 @@ KNOWN_LOCATIONS = {
     "olympus": ("mars", 18.65, -133.8, 4.5),
     "caloris": ("mercury", 30.5, -170.2, 3.5),
     "maxwell": ("venus", 65.2, 3.3, 3.5),
-    "occator": ("ceres", 19.8, 239.3, 3.5),
-    "rheasilvia": ("vesta", -75.0, 301.0, 3.2),
+    "occator": ("ceres", 19.8, -120.7, 3.5),
+    "rheasilvia": ("vesta", -75.0, -59.0, 3.2),
     "conamara": ("europa", 9.7, -87.3, 3.5),
     "loki": ("io", 13.0, -51.2, 3.5),
     "kraken": ("titan", 68.0, -50.0, 3.2),
@@ -199,15 +199,12 @@ def detect_agent_actions(query: str, cur_planet: str, cur_lat: float, cur_lon: f
     elif any(w in q for w in ["scan", "detect", "anomaly", "anomalies", "discover", "find", "check"]):
         actions.append({"type": "ml_discovery"})
 
-    if any(w in q for w in ["magnav", "jam gps", "magnetic nav", "magnetic map"]):
-        actions.append({"type": "magnav_toggle"})
-
     return actions, target_planet, target_lat, target_lon
 
 
 def run_map_rag(lat: float, lon: float, planet: str, query: str, mode: str = "gemma4-e2b", ingest_only: bool = False) -> dict:
     actions, target_planet, target_lat, target_lon = detect_agent_actions(query, planet, lat, lon)
-    mag = estimate_geomagnetic_field(target_lat, target_lon, target_planet)
+    pin_env = fetch_pin_env(target_lat, target_lon) if target_planet == "earth" else {"status": "ok", "note": f"{target_planet.upper()} surface"}
 
     clean_q = query.strip().lower()
     if clean_q in {"hi", "hello", "hey", "status", "ping"}:
@@ -215,13 +212,13 @@ def run_map_rag(lat: float, lon: float, planet: str, query: str, mode: str = "ge
             "status": "ok",
             "ai_status": "ready",
             "actions": [],
-            "telemetry": mag,
+            "pin_env": pin_env,
             "stac_summary": "Ready",
+            "stac_passes": [],
             "papers": [],
             "answer": (
                 f"ChakraSat Map Agent Online ({mode.upper()}).\n"
-                f"• Active Body: {target_planet.upper()} @ ({target_lat:.4f}°, {target_lon:.4f}°)\n"
-                f"• Magnetic Field: {mag['total_intensity_nt']} nT (Anomaly: {mag['crustal_anomaly_nt']} nT)\n\n"
+                f"• Active Body: {target_planet.upper()} @ ({target_lat:.4f}°, {target_lon:.4f}°)\n\n"
                 f"Click anywhere on the globe to drop a Recon Pin, or tell me:\n"
                 f"  - 'Fly to Jezero Crater and analyze'\n"
                 f"  - 'Enhance this area and check Sentinel-2 passes'"
@@ -229,18 +226,26 @@ def run_map_rag(lat: float, lon: float, planet: str, query: str, mode: str = "ge
         }
 
     stac_summary = "N/A (Planetary body)"
+    stac_passes = []
     if target_planet == "earth":
         bbox = [round(target_lon - 0.12, 4), round(target_lat - 0.12, 4), round(target_lon + 0.12, 4), round(target_lat + 0.12, 4)]
-        stac = search_earth_stac(bbox, "sentinel-2-l2a", max_items=1)
-        if stac.get("passes"):
-            p = stac["passes"][0]
+        stac = search_earth_stac(bbox, "sentinel-2-l2a", max_items=3)
+        stac_passes = stac.get("passes", [])
+        if stac_passes:
+            p = stac_passes[0]
             stac_summary = f"{p['id']} ({p['datetime'][:10]}, cloud {round(p.get('cloud_cover') or 0, 1)}%)"
         else:
             stac_summary = "No recent cloud-free Sentinel-2 pass in immediate 0.24° box"
 
     place_name = reverse_geocode_earth(target_lat, target_lon) if target_planet == "earth" else f"{target_planet.upper()} ({target_lat:.3f}°, {target_lon:.3f}°)"
     papers = fetch_scientific_papers(query, target_planet)
-    total_logged = log_to_duckdb(target_lat, target_lon, target_planet, query, mag["total_intensity_nt"])
+    total_logged = log_to_duckdb(target_lat, target_lon, target_planet, query, float(pin_env.get("temp_c") or 0.0))
+
+    env_line = (
+        f"LIVE WEATHER & SOLAR: {pin_env.get('temp_c', '?')}°C | Cloud {pin_env.get('cloud_pct', '?')}% | Wind {pin_env.get('wind_kt', '?')} kt | Sun {pin_env.get('solar_elevation_deg', '?')}°"
+        if target_planet == "earth"
+        else f"PLANETARY BODY: {target_planet.upper()}"
+    )
 
     astro_summary = ""
     if any(w in query.lower() for w in ["asteroid", "comet", "neo", "close approach", "exoplanet", "space"]):
@@ -251,7 +256,7 @@ def run_map_rag(lat: float, lon: float, planet: str, query: str, mode: str = "ge
     rag_context = (
         f"BODY: {target_planet.upper()} | PIN COORDS: ({target_lat:.5f}°, {target_lon:.5f}°)\n"
         f"REVERSE-GEOCODED PLACE: {place_name}\n"
-        f"MAGNETIC FIELD ESTIMATE (WMM/Dipole): {mag['total_intensity_nt']} nT (Anomaly: {mag['crustal_anomaly_nt']} nT, Dec: {mag['declination_deg']}°)\n"
+        f"{env_line}\n"
         f"LIVE SENTINEL-2 STAC: {stac_summary}\n"
         f"{astro_summary + chr(10) if astro_summary else ''}"
         f"MAP ACTIONS TRIGGERED: {json.dumps(actions)}\n"
@@ -266,7 +271,7 @@ def run_map_rag(lat: float, lon: float, planet: str, query: str, mode: str = "ge
         cite_str = "\n".join([f"  • [{p['year']}] {p['title']}" for p in papers]) or "  • Ready for questions."
         answer = (
             f"📌 PIN INGESTED: {place_name}\n"
-            f"• Magnetic Est: {mag['total_intensity_nt']} nT (Anomaly: {mag['crustal_anomaly_nt']} nT)\n"
+            f"• {env_line}\n"
             f"• Sentinel-2 STAC: {stac_summary}\n"
             f"• DuckDB Indexed: #{total_logged}\n"
             f"📚 Literature:\n{cite_str}\n\n"
@@ -343,8 +348,9 @@ def run_map_rag(lat: float, lon: float, planet: str, query: str, mode: str = "ge
         "llama_error": llama_error,
         "place_name": place_name,
         "actions": actions,
-        "telemetry": mag,
+        "pin_env": pin_env,
         "stac_summary": stac_summary,
+        "stac_passes": stac_passes,
         "papers": papers,
         "sat_image_b64": sat_b64,
         "answer": answer,

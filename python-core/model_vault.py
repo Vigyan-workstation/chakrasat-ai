@@ -14,23 +14,13 @@ MODELS_DIR = Path.home() / ".local" / "share" / "chakrasat-ai" / "models"
 PRECONFIGURED_MODELS = {
     "gemma4-e2b": {
         "id": "gemma4-e2b",
-        "name": "Gemma 4 E2B (4-bit)",
-        "role": "Scientific & Tactical Brain",
+        "name": "Gemma 4 E2B (4-bit GGUF)",
+        "role": "Local Geospatial & Planetary Brain (llama.cpp)",
         "repo_id": "unsloth/gemma-4-E2B-it-GGUF",
         "filename": "gemma-4-E2B-it-Q4_K_M.gguf",
-        "size_est": "~1.5 GB",
-        "ram_est": "~1.8 GB RAM",
+        "size_est": "~2.9 GB",
+        "ram_est": "~3.2 GB RAM",
         "type": "gguf",
-    },
-    "molmo2-4b": {
-        "id": "molmo2-4b",
-        "name": "Molmo2 4B (Vision & Pointing)",
-        "role": "Satellite Visual Grounding Eyes",
-        "repo_id": "allenai/Molmo2-4B",
-        "filename": None,
-        "size_est": "~2.6 GB",
-        "ram_est": "~3.0 GB RAM",
-        "type": "snapshot",
     },
 }
 

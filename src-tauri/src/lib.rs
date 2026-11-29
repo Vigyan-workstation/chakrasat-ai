@@ -1,8 +1,5 @@
 use std::path::PathBuf;
-use std::process::{Child, Command};
-use std::sync::Mutex;
-
-struct PhoneBridgeState(Mutex<Option<Child>>);
+use std::process::Command;
 
 fn resolve_python_core_dir() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
@@ -57,40 +54,6 @@ fn run_py_script(args: Vec<String>) -> Result<String, String> {
             err
         })
     }
-}
-
-#[tauri::command]
-async fn run_stac_scan(preset: String, collection: String, bbox: Option<String>) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut args = vec![
-            "stac_fetcher.py".to_string(),
-            "--collection".to_string(),
-            collection,
-        ];
-        if let Some(b) = bbox {
-            args.push("--bbox".to_string());
-            args.push(b);
-        } else {
-            args.push("--preset".to_string());
-            args.push(preset);
-        }
-        run_py_script(args)
-    })
-    .await
-    .map_err(|e| format!("Task join error: {}", e))?
-}
-
-#[tauri::command]
-async fn run_magnav_sim(steps: u32) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        run_py_script(vec![
-            "magnav_engine.py".to_string(),
-            "--steps".to_string(),
-            steps.to_string(),
-        ])
-    })
-    .await
-    .map_err(|e| format!("Task join error: {}", e))?
 }
 
 #[tauri::command]
@@ -166,7 +129,7 @@ async fn download_hf_model(model_key: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-async fn enhance_tile(lat: f64, lon: f64, zoom: f64, planet: String, scale: u32) -> Result<String, String> {
+async fn enhance_tile(lat: f64, lon: f64, zoom: f64, planet: String, scale: u8) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         run_py_script(vec![
             "enhancer.py".to_string(),
@@ -227,43 +190,6 @@ async fn run_ml_discovery(lat: f64, lon: f64, zoom: f64, planet: String) -> Resu
 }
 
 #[tauri::command]
-async fn start_phone_bridge(state: tauri::State<'_, PhoneBridgeState>) -> Result<String, String> {
-    let core_dir = resolve_python_core_dir();
-    let py = resolve_python_bin(&core_dir);
-    let test_out = tauri::async_runtime::spawn_blocking({
-        let core_dir = core_dir.clone();
-        let py = py.clone();
-        move || {
-            Command::new(&py)
-                .args(["phone_sensor_server.py", "--test"])
-                .current_dir(&core_dir)
-                .output()
-        }
-    })
-    .await
-    .map_err(|e| format!("Task join error: {}", e))?
-    .map_err(|e| format!("Failed to get LAN IP: {}", e))?;
-
-    if !test_out.status.success() {
-        return Err(String::from_utf8_lossy(&test_out.stderr).to_string());
-    }
-
-    let mut guard = state.0.lock().map_err(|e| format!("Lock error: {}", e))?;
-    if let Some(mut old) = guard.take() {
-        let _ = old.kill();
-        let _ = old.wait();
-    }
-    let child = Command::new(&py)
-        .args(["phone_sensor_server.py", "--port", "8765"])
-        .current_dir(&core_dir)
-        .spawn()
-        .map_err(|e| format!("Failed to spawn phone_sensor_server: {}", e))?;
-    *guard = Some(child);
-
-    Ok(String::from_utf8_lossy(&test_out.stdout).to_string())
-}
-
-#[tauri::command]
 async fn check_llama_status() -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(|| {
         run_py_script(vec!["llama_manager.py".to_string(), "--action".to_string(), "status".to_string()])
@@ -298,16 +224,6 @@ async fn stop_llama_server() -> Result<String, String> {
 }
 
 #[tauri::command]
-async fn stop_phone_bridge(state: tauri::State<'_, PhoneBridgeState>) -> Result<String, String> {
-    let mut guard = state.0.lock().map_err(|e| format!("Lock error: {}", e))?;
-    if let Some(mut old) = guard.take() {
-        let _ = old.kill();
-        let _ = old.wait();
-    }
-    Ok("{\"status\":\"stopped\"}".to_string())
-}
-
-#[tauri::command]
 async fn fetch_live_feed(
     feed: String,
     lat: Option<f64>,
@@ -336,13 +252,66 @@ async fn fetch_live_feed(
     .map_err(|e| format!("Task join error: {}", e))?
 }
 
+#[tauri::command]
+async fn save_bookmark(
+    planet: String,
+    lat: f64,
+    lon: f64,
+    zoom: f64,
+    label: String,
+    notes: Option<String>,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        run_py_script(vec![
+            "spatial_store.py".to_string(),
+            "--action".to_string(),
+            "save".to_string(),
+            "--planet".to_string(),
+            planet,
+            "--lat".to_string(),
+            lat.to_string(),
+            "--lon".to_string(),
+            lon.to_string(),
+            "--zoom".to_string(),
+            zoom.to_string(),
+            "--label".to_string(),
+            label,
+            "--notes".to_string(),
+            notes.unwrap_or_default(),
+        ])
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[tauri::command]
+async fn list_bookmarks() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        run_py_script(vec!["spatial_store.py".to_string(), "--action".to_string(), "list".to_string()])
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[tauri::command]
+async fn delete_bookmark(id: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        run_py_script(vec![
+            "spatial_store.py".to_string(),
+            "--action".to_string(),
+            "delete".to_string(),
+            "--id".to_string(),
+            id,
+        ])
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .manage(PhoneBridgeState(Mutex::new(None)))
         .invoke_handler(tauri::generate_handler![
-            run_stac_scan,
-            run_magnav_sim,
             run_map_rag,
             fetch_live_tles,
             check_models_status,
@@ -350,12 +319,13 @@ pub fn run() {
             enhance_tile,
             run_spectral_scan,
             run_ml_discovery,
-            start_phone_bridge,
-            stop_phone_bridge,
             check_llama_status,
             start_llama_server,
             stop_llama_server,
-            fetch_live_feed
+            fetch_live_feed,
+            save_bookmark,
+            list_bookmarks,
+            delete_bookmark
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
