@@ -15,6 +15,8 @@
     X,
     Send,
     ZoomIn,
+    ZoomOut,
+    RotateCcw,
     Globe,
     Flame,
     MapPin,
@@ -136,6 +138,15 @@
   let enhanceLoading = false;
   let enhancedActive = false;
   let enhanceStats = '';
+  let enhancedImageB64: string | null = null;
+  let enhancedSourceLabel = '';
+  let enhancedViewerOpen = false;
+  let enhanceZoomLevel = 1.0;
+  let enhancePanX = 0;
+  let enhancePanY = 0;
+  let isDraggingEnhance = false;
+  let dragStartX = 0;
+  let dragStartY = 0;
   let discoverySegments: Array<{ label: string; pct: number }> = [];
   let vaultModels: any[] = [];
   let downloadingId: string | null = null;
@@ -189,6 +200,9 @@
     activeLens = null;
     enhancedActive = false;
     enhanceStats = '';
+    enhancedImageB64 = null;
+    enhancedSourceLabel = '';
+    enhancedViewerOpen = false;
     globeRef?.clearEnhancedOverlay();
   }
 
@@ -255,11 +269,12 @@
     }
   }
 
-  async function triggerEnhancer() {
-    if (enhancedActive) {
+  async function triggerEnhancer(targetPlanetOverride?: string) {
+    if (enhancedActive && !targetPlanetOverride) {
       clearOverlayAndScan();
       return;
     }
+    const targetBody = targetPlanetOverride || activePlanet;
     const cam = globeRef?.getCameraState() || { lat: centerLat, lon: centerLon, zoom: 12 };
     const tLat = reconPin ? reconPin.lat : cam.lat;
     const tLon = reconPin ? reconPin.lon : cam.lon;
@@ -267,14 +282,22 @@
     statusError = '';
     try {
       const raw: string = await invoke('enhance_tile', {
-        lat: tLat, lon: tLon, zoom: Math.max(4, cam.zoom), planet: activePlanet, scale: 2,
+        lat: tLat, lon: tLon, zoom: Math.max(4, cam.zoom), planet: targetBody, scale: 2,
       });
       const res = JSON.parse(raw);
       if (res.status === 'ok') {
-        globeRef?.projectEnhancedOnGlobe(res.enhanced_b64, res.coordinates, '#22d3ee');
+        if (!orreryMode && !targetPlanetOverride) {
+          globeRef?.projectEnhancedOnGlobe(res.enhanced_b64, res.coordinates, '#ffffff');
+        }
+        enhancedImageB64 = res.enhanced_b64;
+        enhancedSourceLabel = res.source_label || targetBody.toUpperCase();
+        enhanceZoomLevel = 1.0;
+        enhancePanX = 0;
+        enhancePanY = 0;
+        enhancedViewerOpen = true;
         enhancedActive = true;
         activeLens = null;
-        enhanceStats = `Z${res.zoom} • ${res.enhanced_dims} • +${res.gain_pct}%`;
+        enhanceStats = `${targetBody.toUpperCase()} Z${res.zoom} • ${res.enhanced_dims} • +${res.gain_pct}%`;
       } else {
         statusError = `Enhance failed: ${res.error}`;
       }
@@ -283,6 +306,30 @@
     } finally {
       enhanceLoading = false;
     }
+  }
+
+  function stepEnhanceZoom(delta: number) {
+    enhanceZoomLevel = Math.max(0.5, Math.min(8.0, Number((enhanceZoomLevel + delta).toFixed(2))));
+  }
+
+  function resetEnhanceView() {
+    enhanceZoomLevel = 1.0;
+    enhancePanX = 0;
+    enhancePanY = 0;
+  }
+
+  function handleEnhanceWheel(e: WheelEvent) {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 0.25 : -0.25;
+    stepEnhanceZoom(factor * Math.max(1, enhanceZoomLevel * 0.45));
+  }
+
+  function downloadEnhancedImage() {
+    if (!enhancedImageB64) return;
+    const a = document.createElement('a');
+    a.href = enhancedImageB64;
+    a.download = `chakrasat-enhanced-${activePlanet}-${Date.now()}.jpg`;
+    a.click();
   }
 
   async function triggerMlDiscovery() {
@@ -421,6 +468,7 @@
         { role: 'assistant', text: res.answer, coords: `${targetLat.toFixed(3)}°, ${targetLon.toFixed(3)}°`, aiStatus: res.ai_status, imageB64: res.sat_image_b64 || null },
       ];
       if (res.actions?.length) await executeAgentActions(res.actions);
+      await refreshLlamaStatus();
     } catch (err) {
       statusError = `Map Agent Error: ${err}`;
       chatMessages = [...chatMessages, { role: 'assistant', text: `Error: ${err}` }];
@@ -659,6 +707,7 @@
       planetMenuOpen = false;
       feedsMenuOpen = false;
       scanMenuOpen = false;
+      enhancedViewerOpen = false;
     }
   }
 
@@ -686,6 +735,7 @@
         orreryMode = false;
         switchPlanet(e.detail.planet);
       }}
+      on:enhanceBody={(e) => triggerEnhancer(e.detail.planet)}
     />
   {:else}
     <SatelliteGlobe
@@ -784,9 +834,8 @@
 
     <!-- TOP RIGHT ACTION PILLS -->
     <div class="flex items-center gap-1 text-[10px] font-mono shrink-0">
-      {#if !orreryMode}
-        <button
-        on:click={triggerEnhancer}
+      <button
+        on:click={() => triggerEnhancer()}
         disabled={enhanceLoading}
         class="px-2.5 py-1 rounded-lg border transition flex items-center gap-1 whitespace-nowrap {enhancedActive
           ? 'bg-white border-white text-zinc-950 font-semibold'
@@ -794,6 +843,7 @@
       >
         <ZoomIn class="w-3 h-3" /> {enhanceLoading ? '...' : enhancedActive ? 'ENHANCED ✕' : 'ENHANCE'}
       </button>
+      {#if !orreryMode}
 
       <div class="relative">
         <button
@@ -1047,8 +1097,13 @@
 
   <!-- ENHANCE / SCAN TELEMETRY BADGE -->
   {#if enhanceStats}
-    <div class="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 rounded-full bg-zinc-950/95 border border-white/15 px-4 py-1 text-[10px] font-mono text-zinc-200 flex items-center gap-2 shadow-xl">
+    <div class="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 rounded-full bg-zinc-950/95 border border-white/15 px-4 py-1 text-[10px] font-mono text-zinc-200 flex items-center gap-2.5 shadow-xl">
       <span>{enhanceStats}</span>
+      {#if enhancedImageB64}
+        <button on:click={() => (enhancedViewerOpen = true)} class="px-2 py-0.5 rounded-full bg-white text-zinc-950 font-semibold hover:bg-zinc-200 transition">
+          Zoom View
+        </button>
+      {/if}
       <button on:click={clearOverlayAndScan} class="text-zinc-400 hover:text-white"><X class="w-3 h-3" /></button>
     </div>
   {/if}
@@ -1220,6 +1275,68 @@
         {#if downloadMessage}
           <div class="text-[10px] font-mono text-zinc-300 bg-zinc-900 p-2 rounded-lg border border-white/10 break-words">{downloadMessage}</div>
         {/if}
+      </div>
+    </div>
+  {/if}
+
+  <!-- INTERACTIVE ZOOMABLE ENHANCED IMAGE INSPECTOR -->
+  {#if enhancedViewerOpen && enhancedImageB64}
+    <div class="absolute inset-0 bg-black/85 z-40 flex items-center justify-center p-4">
+      <div class="w-full max-w-4xl h-[82vh] rounded-xl bg-zinc-950 border border-white/15 flex flex-col overflow-hidden shadow-2xl">
+        <div class="px-4 py-2.5 border-b border-white/10 flex items-center justify-between gap-3 bg-zinc-950">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <ZoomIn class="w-4 h-4 text-white shrink-0" />
+            <span class="text-xs font-semibold text-white truncate">{enhancedSourceLabel}</span>
+            <span class="text-[10px] font-mono text-zinc-400 truncate">{enhanceStats}</span>
+          </div>
+          <div class="flex items-center gap-1.5 font-mono text-[10px] shrink-0">
+            <button on:click={() => stepEnhanceZoom(-0.5)} class="px-2 py-1 rounded bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-200 flex items-center gap-1" title="Zoom Out">
+              <ZoomOut class="w-3.5 h-3.5" /> -
+            </button>
+            <span class="px-2 py-1 rounded bg-zinc-900 border border-white/10 text-white min-w-[46px] text-center">{enhanceZoomLevel.toFixed(1)}x</span>
+            <button on:click={() => stepEnhanceZoom(0.5)} class="px-2 py-1 rounded bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-200 flex items-center gap-1" title="Zoom In">
+              <ZoomIn class="w-3.5 h-3.5" /> +
+            </button>
+            {#each [1, 2, 4, 6] as preset}
+              <button
+                on:click={() => { enhanceZoomLevel = preset; enhancePanX = 0; enhancePanY = 0; }}
+                class="px-2 py-1 rounded border transition {Math.abs(enhanceZoomLevel - preset) < 0.05 ? 'bg-white text-zinc-950 border-white font-semibold' : 'bg-zinc-900 hover:bg-zinc-800 border-white/10 text-zinc-300'}"
+              >
+                {preset}x
+              </button>
+            {/each}
+            <button on:click={resetEnhanceView} class="p-1.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-300" title="Reset View">
+              <RotateCcw class="w-3.5 h-3.5" />
+            </button>
+            <button on:click={downloadEnhancedImage} class="p-1.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-300" title="Download Enhanced Image">
+              <FileDown class="w-3.5 h-3.5" />
+            </button>
+            <button on:click={() => (enhancedViewerOpen = false)} class="p-1.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-300 hover:text-white" title="Close Inspector">
+              <X class="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        <!-- svelte-ignore a11y-no-static-element-interactions -->
+        <div
+          class="flex-1 bg-[#050507] overflow-hidden relative flex items-center justify-center {isDraggingEnhance ? 'cursor-grabbing' : 'cursor-grab'}"
+          on:wheel={handleEnhanceWheel}
+          on:pointerdown={(e) => { isDraggingEnhance = true; dragStartX = e.clientX - enhancePanX; dragStartY = e.clientY - enhancePanY; }}
+          on:pointermove={(e) => { if (isDraggingEnhance) { enhancePanX = e.clientX - dragStartX; enhancePanY = e.clientY - dragStartY; } }}
+          on:pointerup={() => (isDraggingEnhance = false)}
+          on:pointerleave={() => (isDraggingEnhance = false)}
+        >
+          <img
+            src={enhancedImageB64}
+            alt="Enhanced Imagery"
+            draggable="false"
+            style="transform: translate({enhancePanX}px, {enhancePanY}px) scale({enhanceZoomLevel}); transition: {isDraggingEnhance ? 'none' : 'transform 120ms ease-out'};"
+            class="max-h-full max-w-full object-contain select-none"
+          />
+          <div class="absolute bottom-3 left-3 px-2.5 py-1 rounded bg-zinc-950/90 border border-white/10 text-[10px] font-mono text-zinc-400 pointer-events-none">
+            Scroll to zoom (0.5x–8.0x) • Drag to pan
+          </div>
+        </div>
       </div>
     </div>
   {/if}

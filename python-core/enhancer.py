@@ -6,6 +6,7 @@ and automatic zoom fallback.
 """
 import argparse
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import math
@@ -109,7 +110,7 @@ def is_valid_tile(img: np.ndarray | None, planet: str = "earth") -> bool:
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     mean_v = float(gray.mean())
     std_v = float(gray.std())
-    if std_v < 2.5:
+    if std_v < 0.6:
         return False
     if planet == "earth":
         if std_v < 8.5 and 196.0 <= mean_v <= 214.0:
@@ -128,21 +129,13 @@ def fetch_valid_grid(lat: float, lon: float, start_z: int, planet: str, grid: in
         if grid == 2 and n_tiles >= 2:
             x0 = int(round(xf)) - 1
             y0 = max(0, min(n_tiles - 2, int(round(yf)) - 1))
-            rows = []
-            valid_grid = True
-            for dy in (0, 1):
-                row = []
-                for dx in (0, 1):
-                    t = fetch_tile(planet, z, (x0 + dx) % n_tiles, y0 + dy)
-                    if not is_valid_tile(t, planet):
-                        valid_grid = False
-                        break
-                    row.append(t)
-                if not valid_grid:
-                    break
-                rows.append(np.hstack(row))
-            if valid_grid:
-                img = np.vstack(rows)
+            coords = [((x0 + dx) % n_tiles, y0 + dy) for dy in (0, 1) for dx in (0, 1)]
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                tiles = list(pool.map(lambda c: fetch_tile(planet, z, c[0], c[1]), coords))
+            if all(is_valid_tile(t, planet) for t in tiles):
+                top = np.hstack([tiles[0], tiles[1]])
+                bot = np.hstack([tiles[2], tiles[3]])
+                img = np.vstack([top, bot])
                 lat_n, lon_w = num2deg(x0, y0, z)
                 lat_s, lon_e = num2deg(x0 + 2, y0 + 2, z)
                 return img, z, x0, y0, lat_n, lon_w, lat_s, lon_e
@@ -155,19 +148,82 @@ def fetch_valid_grid(lat: float, lon: float, start_z: int, planet: str, grid: in
                 lat_s, lon_e = num2deg(x0 + 1, y0 + 1, z)
                 return t, z, x0, y0, lat_n, lon_w, lat_s, lon_e
         z -= 1
+    if grid == 2:
+        return fetch_valid_grid(lat, lon, start_z, planet, grid=1)
+    return None
+
+
+ASTRO_QUERIES = {
+    "jupiter": ("jupiter great red spot juno", "NASA/JPL Juno"),
+    "saturn": ("saturn cassini", "NASA/JPL Cassini"),
+    "uranus": ("uranus voyager", "NASA/JPL Voyager 2"),
+    "neptune": ("neptune voyager", "NASA/JPL Voyager 2"),
+}
+
+
+def fetch_astro_body_image(planet: str) -> tuple[np.ndarray, str] | None:
+    if planet == "sun":
+        for url, label in [
+            ("https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0171.jpg", "NASA SDO AIA 171A (Live)"),
+            ("https://sdo.gsfc.nasa.gov/assets/img/latest/latest_1024_0193.jpg", "NASA SDO AIA 193A (Live)"),
+        ]:
+            try:
+                r = requests.get(url, headers={"User-Agent": "ChakraSatAI/9.1"}, timeout=10)
+                if r.status_code == 200:
+                    img = cv2.imdecode(np.frombuffer(r.content, np.uint8), cv2.IMREAD_COLOR)
+                    if img is not None and img.size > 0:
+                        return img, label
+            except requests.RequestException:
+                pass
+    q, label = ASTRO_QUERIES.get(planet, (f"{planet} nasa", f"NASA/JPL {planet.title()}"))
+    for query_str in (q, planet):
+        try:
+            r = requests.get(
+                "https://images-api.nasa.gov/search",
+                params={"q": query_str, "media_type": "image"},
+                headers={"User-Agent": "ChakraSatAI/9.1"},
+                timeout=10,
+            )
+            r.raise_for_status()
+            items = r.json().get("collection", {}).get("items", [])
+            for it in items[:5]:
+                links = it.get("links") or []
+                href = next((lk.get("href") for lk in links if lk.get("href")), None)
+                if href:
+                    ir = requests.get(href, headers={"User-Agent": "ChakraSatAI/9.1"}, timeout=10)
+                    if ir.status_code == 200:
+                        img = cv2.imdecode(np.frombuffer(ir.content, np.uint8), cv2.IMREAD_COLOR)
+                        if img is not None and img.size > 0:
+                            title = (it.get("data") or [{}])[0].get("title", label)
+                            return img, f"{label} - {title[:48]}"
+        except requests.RequestException:
+            pass
     return None
 
 
 def enhance_tile_at(lat: float, lon: float, zoom: float, planet: str = "earth", scale: int = 2, grid: int = 2) -> dict:
     try:
-        max_z = PLANET_MAX_Z.get(planet, 7)
-        target_z = int(round(zoom)) + (1 if planet == "earth" and 12 <= zoom < 19 else 0)
-        start_z = max(2, min(max_z, target_z))
+        if planet in ("sun", "jupiter", "saturn", "uranus", "neptune"):
+            astro = fetch_astro_body_image(planet)
+            if astro is None:
+                return {"status": "error", "error": f"Unable to fetch NASA/SDO imagery for {planet}"}
+            img, source_label = astro
+            h, w = img.shape[:2]
+            if max(h, w) > 768:
+                s = 768.0 / max(h, w)
+                img = cv2.resize(img, (int(w * s), int(h * s)), interpolation=cv2.INTER_AREA)
+            z = 1
+            lat_n, lon_w, lat_s, lon_e = 85.0, -180.0, -85.0, 180.0
+        else:
+            max_z = PLANET_MAX_Z.get(planet, 7)
+            target_z = int(round(zoom)) + (1 if planet == "earth" and 12 <= zoom < 19 else 0)
+            start_z = max(2, min(max_z, target_z))
 
-        res = fetch_valid_grid(lat, lon, start_z, planet, grid=grid)
-        if res is None:
-            return {"status": "error", "error": f"No valid satellite imagery available for {planet} at Z{start_z}"}
-        img, z, _, _, lat_n, lon_w, lat_s, lon_e = res
+            res = fetch_valid_grid(lat, lon, start_z, planet, grid=grid)
+            if res is None:
+                return {"status": "error", "error": f"No valid satellite imagery available for {planet} at Z{start_z}"}
+            img, z, _, _, lat_n, lon_w, lat_s, lon_e = res
+            source_label = f"{planet.title()} Mosaic" if planet != "earth" else "Esri World Imagery"
 
         orig_h, orig_w = img.shape[:2]
         eff_scale = max(1, min(2, scale))
@@ -190,6 +246,8 @@ def enhance_tile_at(lat: float, lon: float, zoom: float, planet: str = "earth", 
 
         return {
             "status": "ok",
+            "planet": planet,
+            "source_label": source_label,
             "zoom": z,
             "grid": f"{grid}x{grid}",
             "original_dims": f"{orig_w}x{orig_h}",

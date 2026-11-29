@@ -252,7 +252,7 @@
       const b: BodyConfig = hits[0].object.userData.body;
       if (b.mappedId) {
         dispatch('selectBody', { planet: b.mappedId });
-      } else if (b.id !== 'sun') {
+      } else {
         selectedGiant = b;
       }
     };
@@ -317,6 +317,12 @@
         <button on:click={() => (selectedGiant = null)} class="text-zinc-400 hover:text-white text-xs">✕</button>
       </div>
       <div class="text-[10px] text-zinc-400">{selectedGiant.missionNote}</div>
+      <button
+        on:click={() => dispatch('enhanceBody', { planet: selectedGiant!.id })}
+        class="w-full px-2.5 py-1.5 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 font-semibold text-[10px] transition"
+      >
+        Enhance {selectedGiant.name} Imagery (2x)
+      </button>
       {#if selectedGiant.moons?.length}
         <div class="flex flex-wrap gap-1.5 pt-1">
           {#each selectedGiant.moons as m}

@@ -116,8 +116,8 @@ def _launch_server_locked(model_path: str | None, wait_sec: int) -> dict:
         "-m", chosen,
         "--host", LLAMA_HOST,
         "--port", str(LLAMA_PORT),
-        "-c", "1536",
-        "-t", str(max(2, (os.cpu_count() or 4) // 2)),
+        "-c", "2048",
+        "-t", str(min(8, max(4, (os.cpu_count() or 4) - 1))),
         "--load-mode", "none",
         "--jinja",
     ]
@@ -143,7 +143,7 @@ def _launch_server_locked(model_path: str | None, wait_sec: int) -> dict:
     return {"status": "error", "error": f"llama-server timed out after {wait_sec}s. Check {LOG_PATH}."}
 
 
-def start_llama_server(model_path: str | None = None, wait_sec: int = 30) -> dict:
+def start_llama_server(model_path: str | None = None, wait_sec: int = 45) -> dict:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     if fcntl is not None:
         with open(STATE_DIR / "llama-server.lock", "w") as lock_f:

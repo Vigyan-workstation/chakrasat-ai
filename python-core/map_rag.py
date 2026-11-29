@@ -266,7 +266,7 @@ def run_map_rag(lat: float, lon: float, planet: str, query: str, mode: str = "ge
         f"LIVE SENTINEL-2 STAC: {stac_summary}\n"
         f"{astro_summary + chr(10) if astro_summary else ''}"
         f"MAP ACTIONS TRIGGERED: {json.dumps(actions)}\n"
-        f"OPENALEX PAPERS: {json.dumps(papers)}"
+        f"OPENALEX PAPERS: {json.dumps([{'title': p.get('title', ''), 'year': p.get('year')} for p in papers])}"
     )
 
     ai_status = "fallback_no_llm"
@@ -288,8 +288,9 @@ def run_map_rag(lat: float, lon: float, planet: str, query: str, mode: str = "ge
             h = check_health(timeout=1.0)
             if not h.get("running"):
                 ggufs = find_gguf_models()
-                matched_gguf = next((g["path"] for g in ggufs if mode.lower() in g["name"].lower()), None)
-                start_res = start_llama_server(model_path=matched_gguf, wait_sec=30)
+                norm_mode = mode.lower().replace("-", "").replace("_", "")
+                matched_gguf = next((g["path"] for g in ggufs if norm_mode in g["name"].lower().replace("-", "").replace("_", "")), None)
+                start_res = start_llama_server(model_path=matched_gguf, wait_sec=45)
                 h = check_health(timeout=1.0)
                 if not h.get("running"):
                     llama_error = start_res.get("error", "llama-server failed to start")
@@ -331,7 +332,7 @@ def run_map_rag(lat: float, lon: float, planet: str, query: str, mode: str = "ge
                 f"📍 {place_name}\n"
                 f"⚠️ Local llama.cpp offline ({llama_error}) — showing grounded telemetry:\n"
                 f"• Actions: [{act_str}]\n"
-                f"• Magnetic Est: {mag['total_intensity_nt']} nT (Dec: {mag['declination_deg']}°)\n"
+                f"• {env_line}\n"
                 f"• Sentinel-2 STAC: {stac_summary}\n"
                 f"• DuckDB Logged Queries: {total_logged}\n\n"
                 f"📚 OpenAlex Literature:\n{cite_str}"

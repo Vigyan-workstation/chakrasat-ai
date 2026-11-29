@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 use std::process::Command;
+use tauri::Manager;
 
 fn resolve_python_core_dir() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
@@ -44,7 +45,9 @@ fn resolve_python_bin(core_dir: &PathBuf) -> String {
 
 fn validate_planet(p: &str) -> Result<(), String> {
     const ALLOWED: &[&str] = &[
-        "earth", "moon", "mars", "mercury", "venus", "ceres", "vesta", "europa", "ganymede", "io", "titan",
+        "earth", "moon", "mars", "mercury", "venus", "ceres", "vesta",
+        "europa", "ganymede", "io", "titan",
+        "sun", "jupiter", "saturn", "uranus", "neptune",
     ];
     if ALLOWED.contains(&p) { Ok(()) } else { Err(format!("Unsupported planet: {}", p)) }
 }
@@ -349,6 +352,12 @@ async fn delete_bookmark(id: String) -> Result<String, String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .setup(|app| {
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.set_icon(tauri::include_image!("icons/128x128@2x.png"));
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             run_map_rag,
             fetch_live_tles,
