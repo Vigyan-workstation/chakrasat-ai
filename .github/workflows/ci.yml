@@ -17,19 +17,23 @@ jobs:
           python-version: '3.12'
       - name: Install & Check Svelte + Vite Build
         run: |
-          bun install
+          bun install --frozen-lockfile
           bunx svelte-check --tsconfig ./tsconfig.app.json
           bun run build
       - name: Syntax Check Python Core
         run: |
           python -m py_compile python-core/*.py
 
-  verify-tauri-rust:
-    runs-on: ubuntu-latest
+  verify-rust-cross-platform:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - name: Install Linux WebKitGTK deps
+        if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf

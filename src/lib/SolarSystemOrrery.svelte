@@ -290,39 +290,39 @@
 
   <!-- HOVER EPHEMERIS HUD -->
   {#if hoveredInfo}
-    <div class="absolute top-16 right-4 z-20 w-72 rounded-2xl bg-gray-950/95 border border-cyan-400/40 p-3.5 shadow-2xl pointer-events-none space-y-1.5 font-mono">
+    <div class="absolute top-16 right-4 z-20 w-72 rounded-xl bg-zinc-950/95 border border-white/15 p-3.5 shadow-2xl pointer-events-none space-y-1.5 font-mono">
       <div class="flex items-center justify-between">
-        <span class="text-sm font-bold text-white">{hoveredInfo.name}</span>
-        <span class="px-2 py-0.5 rounded-full text-[9px] {hoveredInfo.kind === 'LIVE TELEMETRY' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-cyan-500/20 text-cyan-300'}">
+        <span class="text-sm font-semibold text-white">{hoveredInfo.name}</span>
+        <span class="px-2 py-0.5 rounded text-[9px] bg-white/10 text-zinc-200">
           {hoveredInfo.kind}
         </span>
       </div>
-      <div class="text-[10px] text-gray-300">{hoveredInfo.missionNote}</div>
-      <div class="grid grid-cols-3 gap-1 pt-1 border-t border-white/10 text-[10px]">
-        <div><span class="text-gray-500 block">HELIO</span><span class="text-amber-300">{hoveredInfo.helioAu}</span></div>
-        <div><span class="text-gray-500 block">EARTH</span><span class="text-cyan-300">{hoveredInfo.earthAu}</span></div>
-        <div><span class="text-gray-500 block">LIGHT</span><span class="text-purple-300">{hoveredInfo.lightTime}</span></div>
+      <div class="text-[10px] text-zinc-400">{hoveredInfo.missionNote}</div>
+      <div class="grid grid-cols-3 gap-1 pt-1.5 border-t border-white/10 text-[10px]">
+        <div><span class="text-zinc-500 block">HELIO</span><span class="text-zinc-200">{hoveredInfo.helioAu}</span></div>
+        <div><span class="text-zinc-500 block">EARTH</span><span class="text-white">{hoveredInfo.earthAu}</span></div>
+        <div><span class="text-zinc-500 block">LIGHT</span><span class="text-zinc-300">{hoveredInfo.lightTime}</span></div>
       </div>
       {#if hoveredInfo.mappedId}
-        <div class="text-[9px] text-emerald-400 pt-1">Click to enter surface globe →</div>
+        <div class="text-[9px] text-white pt-1">Click to enter surface globe →</div>
       {/if}
     </div>
   {/if}
 
   <!-- GAS / ICE GIANT DOSSIER CARD -->
   {#if selectedGiant}
-    <div class="absolute bottom-14 right-4 z-20 w-72 rounded-2xl bg-gray-950/95 border border-amber-400/40 p-3.5 shadow-2xl space-y-2 font-mono">
+    <div class="absolute bottom-14 right-4 z-20 w-72 rounded-xl bg-zinc-950/95 border border-white/15 p-3.5 shadow-2xl space-y-2 font-mono">
       <div class="flex items-center justify-between">
-        <span class="text-xs font-bold text-amber-200">{selectedGiant.name} ({selectedGiant.kind})</span>
-        <button on:click={() => (selectedGiant = null)} class="text-gray-400 hover:text-white text-xs">✕</button>
+        <span class="text-xs font-semibold text-white">{selectedGiant.name} ({selectedGiant.kind})</span>
+        <button on:click={() => (selectedGiant = null)} class="text-zinc-400 hover:text-white text-xs">✕</button>
       </div>
-      <div class="text-[10px] text-gray-300">{selectedGiant.missionNote}</div>
+      <div class="text-[10px] text-zinc-400">{selectedGiant.missionNote}</div>
       {#if selectedGiant.moons?.length}
         <div class="flex flex-wrap gap-1.5 pt-1">
           {#each selectedGiant.moons as m}
             <button
               on:click={() => dispatch('selectBody', { planet: m.id })}
-              class="px-2.5 py-1 rounded-full bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/40 text-cyan-200 text-[10px]"
+              class="px-2.5 py-1 rounded-full bg-white hover:bg-zinc-200 text-zinc-950 font-semibold text-[10px] transition"
             >
               Explore {m.label} →
             </button>
@@ -333,10 +333,10 @@
   {/if}
 
   <!-- REAL-TIME / TIME-WARP CONTROLS -->
-  <div class="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 rounded-full bg-gray-950/95 border border-white/15 px-3 py-1 flex items-center gap-2 text-[10px] font-mono shadow-xl">
-    <span class="text-cyan-400">EPHEMERIS:</span>
-    <button on:click={() => { simSpeedDaysPerSec = 0; simTimeMs = Date.now(); }} class="px-2 py-0.5 rounded-full {simSpeedDaysPerSec === 0 ? 'bg-emerald-500/25 text-emerald-300' : 'text-gray-400 hover:text-white'}">LIVE UTC</button>
-    <button on:click={() => (simSpeedDaysPerSec = 2)} class="px-2 py-0.5 rounded-full {simSpeedDaysPerSec === 2 ? 'bg-cyan-500/25 text-cyan-200' : 'text-gray-400 hover:text-white'}">2d/s</button>
-    <button on:click={() => (simSpeedDaysPerSec = 15)} class="px-2 py-0.5 rounded-full {simSpeedDaysPerSec === 15 ? 'bg-cyan-500/25 text-cyan-200' : 'text-gray-400 hover:text-white'}">15d/s</button>
+  <div class="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 rounded-full bg-zinc-950/95 border border-white/15 px-3 py-1 flex items-center gap-1.5 text-[10px] font-mono shadow-xl">
+    <span class="text-zinc-400">EPHEMERIS</span>
+    <button on:click={() => { simSpeedDaysPerSec = 0; simTimeMs = Date.now(); }} class="px-2.5 py-0.5 rounded-full transition {simSpeedDaysPerSec === 0 ? 'bg-white text-zinc-950 font-semibold' : 'text-zinc-400 hover:text-white'}">LIVE UTC</button>
+    <button on:click={() => (simSpeedDaysPerSec = 2)} class="px-2 py-0.5 rounded-full transition {simSpeedDaysPerSec === 2 ? 'bg-white text-zinc-950 font-semibold' : 'text-zinc-400 hover:text-white'}">2d/s</button>
+    <button on:click={() => (simSpeedDaysPerSec = 15)} class="px-2 py-0.5 rounded-full transition {simSpeedDaysPerSec === 15 ? 'bg-white text-zinc-950 font-semibold' : 'text-zinc-400 hover:text-white'}">15d/s</button>
   </div>
 </div>

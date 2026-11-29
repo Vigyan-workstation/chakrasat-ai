@@ -10,18 +10,13 @@
   fill="none"
   class={className}
   xmlns="http://www.w3.org/2000/svg"
+  aria-label="ChakraSat Logo"
 >
-  <circle cx="32" cy="32" r="26" stroke="#22d3ee" stroke-opacity="0.3" stroke-width="1.5" stroke-dasharray="4 3" />
-  <circle cx="32" cy="32" r="17" stroke="#22d3ee" stroke-width="2.5" />
-  <!-- Chakra Spokes -->
-  <path d="M32 6L35 13L32 15L29 13Z" fill="#67e8f9" />
-  <path d="M32 58L35 51L32 49L29 51Z" fill="#67e8f9" />
-  <path d="M6 32L13 29L15 32L13 35Z" fill="#67e8f9" />
-  <path d="M58 32L51 29L49 32L51 35Z" fill="#67e8f9" />
-  <!-- Tilted Orbit -->
-  <ellipse cx="32" cy="32" rx="28" ry="9" transform="rotate(-26 32 32)" stroke="#fbbf24" stroke-width="2" />
-  <circle cx="53" cy="22" r="3" fill="#fbbf24" />
-  <!-- Core -->
-  <circle cx="32" cy="32" r="8.5" fill="#082f49" stroke="#67e8f9" stroke-width="1.8" />
-  <circle cx="32" cy="32" r="2.2" fill="#67e8f9" />
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#09090B" stroke="#27272A" stroke-width="2" />
+  <path
+    d="M42.8 21.6C39.9 18.4 36.1 16.8 31.6 16.8C23.1 16.8 17.2 23.1 17.2 32C17.2 40.9 23.1 47.2 31.6 47.2C36.3 47.2 40.1 45.5 43.0 42.1"
+    stroke="#FFFFFF"
+    stroke-width="6.5"
+    stroke-linecap="round"
+  />
 </svg>

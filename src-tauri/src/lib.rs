@@ -28,11 +28,32 @@ fn resolve_python_core_dir() -> PathBuf {
 }
 
 fn resolve_python_bin(core_dir: &PathBuf) -> String {
+    if cfg!(target_os = "windows") {
+        let win_py = core_dir.join(".venv").join("Scripts").join("python.exe");
+        if win_py.exists() {
+            return win_py.to_string_lossy().to_string();
+        }
+        return "python".to_string();
+    }
     let venv_py = core_dir.join(".venv/bin/python");
     if venv_py.exists() {
         return venv_py.to_string_lossy().to_string();
     }
     "python3".to_string()
+}
+
+fn validate_planet(p: &str) -> Result<(), String> {
+    const ALLOWED: &[&str] = &[
+        "earth", "moon", "mars", "mercury", "venus", "ceres", "vesta", "europa", "ganymede", "io", "titan",
+    ];
+    if ALLOWED.contains(&p) { Ok(()) } else { Err(format!("Unsupported planet: {}", p)) }
+}
+
+fn validate_coords(lat: f64, lon: f64) -> Result<(), String> {
+    if !lat.is_finite() || !lon.is_finite() || !(-90.0..=90.0).contains(&lat) || !(-180.0..=180.0).contains(&lon) {
+        return Err("Invalid coordinates".to_string());
+    }
+    Ok(())
 }
 
 fn run_py_script(args: Vec<String>) -> Result<String, String> {
@@ -65,6 +86,8 @@ async fn run_map_rag(
     mode: String,
     ingest_only: Option<bool>,
 ) -> Result<String, String> {
+    validate_planet(&planet)?;
+    validate_coords(lat, lon)?;
     tauri::async_runtime::spawn_blocking(move || {
         let mut args = vec![
             "map_rag.py".to_string(),
@@ -130,6 +153,8 @@ async fn download_hf_model(model_key: String) -> Result<String, String> {
 
 #[tauri::command]
 async fn enhance_tile(lat: f64, lon: f64, zoom: f64, planet: String, scale: u8) -> Result<String, String> {
+    validate_planet(&planet)?;
+    validate_coords(lat, lon)?;
     tauri::async_runtime::spawn_blocking(move || {
         run_py_script(vec![
             "enhancer.py".to_string(),
@@ -151,6 +176,11 @@ async fn enhance_tile(lat: f64, lon: f64, zoom: f64, planet: String, scale: u8) 
 
 #[tauri::command]
 async fn run_spectral_scan(lat: f64, lon: f64, zoom: f64, planet: String, mode: String) -> Result<String, String> {
+    validate_planet(&planet)?;
+    validate_coords(lat, lon)?;
+    if !matches!(mode.as_str(), "vessels" | "flood" | "fire") {
+        return Err("Invalid scan mode".to_string());
+    }
     tauri::async_runtime::spawn_blocking(move || {
         run_py_script(vec![
             "spectral_scanner.py".to_string(),
@@ -172,6 +202,8 @@ async fn run_spectral_scan(lat: f64, lon: f64, zoom: f64, planet: String, mode: 
 
 #[tauri::command]
 async fn run_ml_discovery(lat: f64, lon: f64, zoom: f64, planet: String) -> Result<String, String> {
+    validate_planet(&planet)?;
+    validate_coords(lat, lon)?;
     tauri::async_runtime::spawn_blocking(move || {
         run_py_script(vec![
             "ml_discovery.py".to_string(),
@@ -230,6 +262,12 @@ async fn fetch_live_feed(
     lon: Option<f64>,
     extra: Option<String>,
 ) -> Result<String, String> {
+    if !matches!(
+        feed.as_str(),
+        "planes" | "earthquakes" | "aurora" | "eonet" | "asteroids" | "pin_env" | "geocode" | "horizons"
+    ) {
+        return Err(format!("Unsupported feed: {}", feed));
+    }
     tauri::async_runtime::spawn_blocking(move || {
         let mut args = vec!["live_feeds.py".to_string(), "--feed".to_string(), feed];
         if let Some(la) = lat {

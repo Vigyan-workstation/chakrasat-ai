@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "ChakraSat AI — Sovereign Planetary & MagNav Workstation",
+        "title": "ChakraSat AI",
         "width": 1280,
         "height": 800,
         "resizable": true,
@@ -20,7 +20,7 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self' data: blob:; img-src 'self' data: blob: https://server.arcgisonline.com https://cartocdn-gusc.global.ssl.fastly.net https://s3.amazonaws.com https://planetarymaps.usgs.gov; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:8080 https://server.arcgisonline.com https://cartocdn-gusc.global.ssl.fastly.net https://s3.amazonaws.com https://planetarymaps.usgs.gov; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-eval' blob:; worker-src 'self' blob:;"
     }
   },
   "bundle": {

@@ -679,7 +679,7 @@
   });
 </script>
 
-<div class="relative h-screen w-screen bg-[#020617] text-gray-100 overflow-hidden select-none">
+<div class="relative h-screen w-screen bg-[#09090b] text-zinc-100 overflow-hidden select-none">
   {#if orreryMode}
     <SolarSystemOrrery
       on:selectBody={(e) => {
@@ -713,28 +713,28 @@
 
     <!-- CENTER TARGET RETICLE -->
     <div class="absolute inset-0 pointer-events-none flex items-center justify-center z-10">
-      <div class="w-10 h-10 border {enhancedActive ? 'border-cyan-400/80 shadow-[0_0_20px_rgba(34,211,238,0.5)]' : 'border-cyan-400/20'} rounded-full flex items-center justify-center transition">
-        <div class="w-1.5 h-1.5 bg-cyan-400/60 rounded-full"></div>
+      <div class="w-8 h-8 border {enhancedActive ? 'border-white/75' : 'border-white/20'} rounded-full flex items-center justify-center transition">
+        <div class="w-1 h-1 bg-white/70 rounded-full"></div>
       </div>
     </div>
   {/if}
 
   <!-- TOP TELEMETRY & CONTROLS BAR -->
-  <header class="absolute top-3 left-3 right-3 h-11 rounded-full bg-gray-950/95 border border-white/10 px-4 flex items-center justify-between shadow-2xl z-20">
+  <header class="absolute top-3 left-3 right-3 h-11 rounded-xl bg-zinc-950/95 border border-white/10 px-3.5 flex items-center justify-between shadow-2xl z-20">
     <div class="flex items-center gap-2.5 shrink-0">
-      <ChakraLogo size={24} className="drop-shadow-[0_0_8px_rgba(34,211,238,0.5)]" />
-      <span class="text-xs font-bold tracking-[0.2em] uppercase text-white">ChakraSat</span>
-      <span class="hidden lg:inline text-[10px] font-mono text-cyan-400/80 border-l border-white/15 pl-2.5">
+      <ChakraLogo size={24} />
+      <span class="text-xs font-semibold tracking-[0.16em] uppercase text-white">ChakraSat</span>
+      <span class="hidden lg:inline text-[10px] font-mono text-zinc-400 border-l border-white/10 pl-2.5">
         {cursorLat}°, {cursorLon}° • Z{currentZoom}
       </span>
       <button
         on:click={() => { searchOpen = true; setTimeout(() => searchInputRef?.focus(), 40); }}
-        class="px-2.5 py-1 rounded-full bg-white/5 hover:bg-white/10 border border-white/10 text-[10px] font-mono text-gray-300 flex items-center gap-1.5 transition"
+        class="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-[10px] font-mono text-zinc-300 flex items-center gap-1.5 transition"
         title="Global Search & Bookmarks (Ctrl+K)"
       >
-        <Search class="w-3 h-3 text-cyan-400" />
+        <Search class="w-3 h-3 text-zinc-300" />
         <span class="hidden sm:inline">Search</span>
-        <span class="text-[9px] text-gray-500">^K</span>
+        <span class="text-[9px] text-zinc-500">^K</span>
       </button>
     </div>
 
@@ -742,38 +742,38 @@
     <div class="flex items-center gap-1.5 shrink-0">
       <button
         on:click={() => { orreryMode = !orreryMode; planetMenuOpen = false; feedsMenuOpen = false; scanMenuOpen = false; }}
-        class="px-3 py-1 rounded-full border text-[11px] font-mono flex items-center gap-1.5 transition whitespace-nowrap {orreryMode
-          ? 'bg-amber-500/25 border-amber-400 text-amber-200'
-          : 'bg-black/50 hover:bg-black/75 border-white/15 text-gray-300 hover:text-white'}"
+        class="px-3 py-1 rounded-lg border text-[11px] font-medium flex items-center gap-1.5 transition whitespace-nowrap {orreryMode
+          ? 'bg-white text-zinc-950 border-white font-semibold'
+          : 'bg-zinc-900 hover:bg-zinc-800 border-white/10 text-zinc-300 hover:text-white'}"
         title="Unified 3D Solar System Orrery (Real-time Ephemerides)"
       >
-        <Orbit class="w-3.5 h-3.5 text-amber-400" />
-        <span>{orreryMode ? 'SURFACE GLOBE' : 'SOLAR SYSTEM'}</span>
+        <Orbit class="w-3.5 h-3.5" />
+        <span>{orreryMode ? 'Surface Globe' : 'Solar System'}</span>
       </button>
 
       {#if !orreryMode}
         <div class="relative">
           <button
             on:click={() => { planetMenuOpen = !planetMenuOpen; feedsMenuOpen = false; scanMenuOpen = false; }}
-            class="px-3 py-1 rounded-full bg-black/60 hover:bg-black/80 border border-cyan-400/35 text-[11px] font-mono text-cyan-200 flex items-center gap-2 transition whitespace-nowrap"
+            class="px-3 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/15 text-[11px] font-medium text-white flex items-center gap-2 transition whitespace-nowrap"
           >
-            <Globe class="w-3.5 h-3.5 text-cyan-400" />
+            <Globe class="w-3.5 h-3.5 text-zinc-300" />
             <span>{PLANET_LIST.find((p) => p.id === activePlanet)?.label || 'Earth'}</span>
-            <span class="px-1.5 py-0.2 rounded text-[8px] {activePlanet === 'earth' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-white/10 text-gray-300'}">
+            <span class="px-1.5 py-0.2 rounded text-[8px] font-mono {activePlanet === 'earth' ? 'bg-white text-zinc-950 font-semibold' : 'bg-zinc-800 text-zinc-300'}">
               {activePlanet === 'earth' ? 'LIVE' : 'MOSAIC'}
             </span>
-            <span class="text-[9px] text-gray-400">▾</span>
+            <span class="text-[9px] text-zinc-400">▾</span>
           </button>
 
           {#if planetMenuOpen}
-            <div class="absolute left-1/2 -translate-x-1/2 mt-2 w-56 rounded-xl bg-gray-950/95 border border-white/15 p-1.5 shadow-2xl grid grid-cols-1 gap-0.5 text-[11px] font-mono z-40 max-h-80 overflow-y-auto">
+            <div class="absolute left-1/2 -translate-x-1/2 mt-2 w-56 rounded-xl bg-zinc-950/95 border border-white/15 p-1.5 shadow-2xl grid grid-cols-1 gap-0.5 text-[11px] z-40 max-h-80 overflow-y-auto">
               {#each PLANET_LIST as p}
                 <button
                   on:click={() => switchPlanet(p.id)}
-                  class="px-2.5 py-1.5 rounded-lg text-left flex items-center justify-between transition {activePlanet === p.id ? 'bg-cyan-500/25 text-cyan-200' : 'hover:bg-white/10 text-gray-300'}"
+                  class="px-2.5 py-1.5 rounded-lg text-left flex items-center justify-between transition {activePlanet === p.id ? 'bg-white text-zinc-950 font-semibold' : 'hover:bg-zinc-900 text-zinc-300'}"
                 >
                   <span>{p.label}</span>
-                  <span class="text-[9px] text-gray-400">{p.tag}</span>
+                  <span class="text-[9px] {activePlanet === p.id ? 'text-zinc-700' : 'text-zinc-500'} font-mono">{p.tag}</span>
                 </button>
               {/each}
             </div>
@@ -788,9 +788,9 @@
         <button
         on:click={triggerEnhancer}
         disabled={enhanceLoading}
-        class="px-2.5 py-1 rounded-full border transition flex items-center gap-1 whitespace-nowrap {enhancedActive
-          ? 'bg-indigo-500/35 border-indigo-400 text-indigo-100'
-          : 'bg-indigo-500/15 hover:bg-indigo-500/30 border-indigo-400/40 text-indigo-200'}"
+        class="px-2.5 py-1 rounded-lg border transition flex items-center gap-1 whitespace-nowrap {enhancedActive
+          ? 'bg-white border-white text-zinc-950 font-semibold'
+          : 'bg-zinc-900 hover:bg-zinc-800 border-white/10 text-zinc-200'}"
       >
         <ZoomIn class="w-3 h-3" /> {enhanceLoading ? '...' : enhancedActive ? 'ENHANCED ✕' : 'ENHANCE'}
       </button>
@@ -799,31 +799,31 @@
         <button
           on:click={() => { scanMenuOpen = !scanMenuOpen; feedsMenuOpen = false; planetMenuOpen = false; }}
           disabled={lensLoading}
-          class="px-2.5 py-1 rounded-full border transition flex items-center gap-1 whitespace-nowrap {activeLens
-            ? 'bg-rose-500/30 border-rose-400 text-rose-100'
-            : 'bg-black/40 border-white/15 text-gray-200 hover:text-white'}"
+          class="px-2.5 py-1 rounded-lg border transition flex items-center gap-1 whitespace-nowrap {activeLens
+            ? 'bg-white border-white text-zinc-950 font-semibold'
+            : 'bg-zinc-900 hover:bg-zinc-800 border-white/10 text-zinc-200'}"
         >
-          <Scan class="w-3 h-3 text-cyan-400" /> {lensLoading ? '...' : activeLens ? `SCAN:${activeLens.toUpperCase()}` : 'SCAN ▾'}
+          <Scan class="w-3 h-3" /> {lensLoading ? '...' : activeLens ? `SCAN:${activeLens.toUpperCase()}` : 'SCAN ▾'}
         </button>
 
         {#if scanMenuOpen}
-          <div class="absolute right-0 mt-2 w-52 rounded-xl bg-gray-950/95 border border-white/15 p-1.5 shadow-2xl flex flex-col gap-1 text-[11px] font-mono z-40">
-            <button on:click={triggerMlDiscovery} class="px-2.5 py-2 rounded-lg hover:bg-purple-500/20 text-left text-purple-200 flex items-center gap-2">
-              <Radar class="w-3.5 h-3.5 text-purple-400" /> Auto ML Anomalies
+          <div class="absolute right-0 mt-2 w-52 rounded-xl bg-zinc-950/95 border border-white/15 p-1.5 shadow-2xl flex flex-col gap-1 text-[11px] font-mono z-40">
+            <button on:click={triggerMlDiscovery} class="px-2.5 py-2 rounded-lg hover:bg-zinc-900 text-left text-zinc-200 flex items-center gap-2">
+              <Radar class="w-3.5 h-3.5 text-zinc-400" /> Auto ML Anomalies
             </button>
-            <button on:click={() => triggerSpectralLens('fire')} class="px-2.5 py-2 rounded-lg hover:bg-orange-500/20 text-left text-orange-200 flex items-center gap-2">
-              <Flame class="w-3.5 h-3.5 text-orange-400" /> {activePlanet === 'earth' ? 'Fire + NASA EONET' : 'Thermal / Albedo'}
+            <button on:click={() => triggerSpectralLens('fire')} class="px-2.5 py-2 rounded-lg hover:bg-zinc-900 text-left text-zinc-200 flex items-center gap-2">
+              <Flame class="w-3.5 h-3.5 text-zinc-400" /> {activePlanet === 'earth' ? 'Fire + NASA EONET' : 'Thermal / Albedo'}
             </button>
             {#if activePlanet === 'earth'}
-              <button on:click={() => triggerSpectralLens('vessels')} class="px-2.5 py-2 rounded-lg hover:bg-rose-500/20 text-left text-rose-200 flex items-center gap-2">
-                <Ship class="w-3.5 h-3.5 text-rose-400" /> Ocean Vessels
+              <button on:click={() => triggerSpectralLens('vessels')} class="px-2.5 py-2 rounded-lg hover:bg-zinc-900 text-left text-zinc-200 flex items-center gap-2">
+                <Ship class="w-3.5 h-3.5 text-zinc-400" /> Ocean Vessels
               </button>
-              <button on:click={() => triggerSpectralLens('flood')} class="px-2.5 py-2 rounded-lg hover:bg-cyan-500/20 text-left text-cyan-200 flex items-center gap-2">
-                <Droplets class="w-3.5 h-3.5 text-cyan-400" /> Water / Flood Extent
+              <button on:click={() => triggerSpectralLens('flood')} class="px-2.5 py-2 rounded-lg hover:bg-zinc-900 text-left text-zinc-200 flex items-center gap-2">
+                <Droplets class="w-3.5 h-3.5 text-zinc-400" /> Water / Flood Extent
               </button>
             {/if}
             {#if activeLens || enhancedActive}
-              <button on:click={() => { scanMenuOpen = false; clearOverlayAndScan(); }} class="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-left text-gray-300 border-t border-white/10 mt-0.5">
+              <button on:click={() => { scanMenuOpen = false; clearOverlayAndScan(); }} class="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-left text-zinc-300 border-t border-white/10 mt-0.5">
                 ✕ Clear Scan Overlay
               </button>
             {/if}
@@ -834,17 +834,17 @@
       {#if activePlanet === 'earth'}
         <button
           on:click={() => (enableTerrain = !enableTerrain)}
-          class="px-2 py-1 rounded-full border transition flex items-center gap-1 whitespace-nowrap {enableTerrain
-            ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-300'
-            : 'bg-black/40 border-white/10 text-gray-400'}"
+          class="px-2 py-1 rounded-lg border transition flex items-center gap-1 whitespace-nowrap {enableTerrain
+            ? 'bg-zinc-800 border-white/25 text-white'
+            : 'bg-zinc-900 border-white/10 text-zinc-500'}"
         >
           <Mountain class="w-3 h-3" /> 3D
         </button>
         <button
           on:click={() => (enableOrbits = !enableOrbits)}
-          class="px-2 py-1 rounded-full border transition flex items-center gap-1 whitespace-nowrap {enableOrbits
-            ? 'bg-cyan-500/20 border-cyan-400/40 text-cyan-300'
-            : 'bg-black/40 border-white/10 text-gray-400'}"
+          class="px-2 py-1 rounded-lg border transition flex items-center gap-1 whitespace-nowrap {enableOrbits
+            ? 'bg-zinc-800 border-white/25 text-white'
+            : 'bg-zinc-900 border-white/10 text-zinc-500'}"
         >
           <Orbit class="w-3 h-3" /> SAT
         </button>
@@ -855,9 +855,9 @@
           measureActive = !measureActive;
           if (!measureActive) { measurePoints = []; measuredKm = null; }
         }}
-        class="px-2 py-1 rounded-full border transition flex items-center gap-1 whitespace-nowrap {measureActive
-          ? 'bg-sky-500/25 border-sky-400 text-sky-200'
-          : 'bg-black/40 border-white/10 text-gray-400 hover:text-white'}"
+        class="px-2 py-1 rounded-lg border transition flex items-center gap-1 whitespace-nowrap {measureActive
+          ? 'bg-white border-white text-zinc-950 font-semibold'
+          : 'bg-zinc-900 border-white/10 text-zinc-400 hover:text-white'}"
       >
         <Ruler class="w-3 h-3" /> {measuredKm !== null ? `${measuredKm}km` : 'DIST'}
       </button>
@@ -866,51 +866,51 @@
         <button
           on:click={() => { feedsMenuOpen = !feedsMenuOpen; scanMenuOpen = false; planetMenuOpen = false; }}
           disabled={feedsLoading}
-          class="px-2 py-1 rounded-full border transition flex items-center gap-1 whitespace-nowrap {planesActive || quakesActive || auroraActive || showTerminator || eonetEvents.length || showAsteroidsPanel
-            ? 'bg-emerald-500/25 border-emerald-400 text-emerald-100'
-            : 'bg-black/40 border-white/15 text-gray-200 hover:text-white'}"
+          class="px-2 py-1 rounded-lg border transition flex items-center gap-1 whitespace-nowrap {planesActive || quakesActive || auroraActive || showTerminator || eonetEvents.length || showAsteroidsPanel
+            ? 'bg-white border-white text-zinc-950 font-semibold'
+            : 'bg-zinc-900 hover:bg-zinc-800 border-white/10 text-zinc-200'}"
         >
-          <Radio class="w-3 h-3 text-emerald-400" /> {feedsLoading ? '...' : 'LIVE ▾'}
+          <Radio class="w-3 h-3" /> {feedsLoading ? '...' : 'LIVE ▾'}
         </button>
 
         {#if feedsMenuOpen}
-          <div class="absolute right-0 mt-2 w-56 rounded-xl bg-gray-950/95 border border-white/15 p-1.5 shadow-2xl flex flex-col gap-1 text-[11px] font-mono z-40">
+          <div class="absolute right-0 mt-2 w-56 rounded-xl bg-zinc-950/95 border border-white/15 p-1.5 shadow-2xl flex flex-col gap-1 text-[11px] font-mono z-40">
             {#if activePlanet === 'earth'}
-              <button on:click={togglePlanes} class="px-2.5 py-1.5 rounded-lg hover:bg-yellow-500/20 text-left text-yellow-200 flex items-center justify-between">
-                <span class="flex items-center gap-2"><Plane class="w-3.5 h-3.5 text-yellow-400" /> Live Planes (ADS-B)</span>
-                {#if planesActive}<span class="text-[9px] text-emerald-400">ON</span>{/if}
+              <button on:click={togglePlanes} class="px-2.5 py-1.5 rounded-lg hover:bg-zinc-900 text-left text-zinc-200 flex items-center justify-between">
+                <span class="flex items-center gap-2"><Plane class="w-3.5 h-3.5 text-zinc-400" /> Live Planes (ADS-B)</span>
+                {#if planesActive}<span class="text-[9px] text-white font-semibold">ON</span>{/if}
               </button>
-              <button on:click={toggleQuakes} class="px-2.5 py-1.5 rounded-lg hover:bg-rose-500/20 text-left text-rose-200 flex items-center justify-between">
-                <span class="flex items-center gap-2"><Activity class="w-3.5 h-3.5 text-rose-400" /> USGS Earthquakes</span>
-                {#if quakesActive}<span class="text-[9px] text-emerald-400">ON</span>{/if}
+              <button on:click={toggleQuakes} class="px-2.5 py-1.5 rounded-lg hover:bg-zinc-900 text-left text-zinc-200 flex items-center justify-between">
+                <span class="flex items-center gap-2"><Activity class="w-3.5 h-3.5 text-zinc-400" /> USGS Earthquakes</span>
+                {#if quakesActive}<span class="text-[9px] text-white font-semibold">ON</span>{/if}
               </button>
-              <button on:click={toggleAurora} class="px-2.5 py-1.5 rounded-lg hover:bg-emerald-500/20 text-left text-emerald-200 flex items-center justify-between">
-                <span class="flex items-center gap-2"><Sparkle class="w-3.5 h-3.5 text-emerald-400" /> NOAA Aurora Oval</span>
-                {#if auroraActive}<span class="text-[9px] text-emerald-400">ON</span>{/if}
+              <button on:click={toggleAurora} class="px-2.5 py-1.5 rounded-lg hover:bg-zinc-900 text-left text-zinc-200 flex items-center justify-between">
+                <span class="flex items-center gap-2"><Sparkle class="w-3.5 h-3.5 text-zinc-400" /> NOAA Aurora Oval</span>
+                {#if auroraActive}<span class="text-[9px] text-white font-semibold">ON</span>{/if}
               </button>
-              <button on:click={() => { showTerminator = !showTerminator; feedsMenuOpen = false; }} class="px-2.5 py-1.5 rounded-lg hover:bg-indigo-500/20 text-left text-indigo-200 flex items-center justify-between">
-                <span class="flex items-center gap-2"><Sun class="w-3.5 h-3.5 text-indigo-400" /> Solar Terminator</span>
-                {#if showTerminator}<span class="text-[9px] text-emerald-400">ON</span>{/if}
+              <button on:click={() => { showTerminator = !showTerminator; feedsMenuOpen = false; }} class="px-2.5 py-1.5 rounded-lg hover:bg-zinc-900 text-left text-zinc-200 flex items-center justify-between">
+                <span class="flex items-center gap-2"><Sun class="w-3.5 h-3.5 text-zinc-400" /> Solar Terminator</span>
+                {#if showTerminator}<span class="text-[9px] text-white font-semibold">ON</span>{/if}
               </button>
-              <button on:click={toggleEonetDisasters} class="px-2.5 py-1.5 rounded-lg hover:bg-orange-500/20 text-left text-orange-200 flex items-center justify-between">
-                <span class="flex items-center gap-2"><Flame class="w-3.5 h-3.5 text-orange-400" /> Volcanoes / Storms / Ice</span>
-                {#if eonetEvents.length}<span class="text-[9px] text-emerald-400">ON</span>{/if}
+              <button on:click={toggleEonetDisasters} class="px-2.5 py-1.5 rounded-lg hover:bg-zinc-900 text-left text-zinc-200 flex items-center justify-between">
+                <span class="flex items-center gap-2"><Flame class="w-3.5 h-3.5 text-zinc-400" /> Volcanoes / Storms / Ice</span>
+                {#if eonetEvents.length}<span class="text-[9px] text-white font-semibold">ON</span>{/if}
               </button>
-              <div class="border-t border-white/10 my-0.5 pt-1 px-2 text-[9px] text-gray-400">SATELLITE CONSTELLATION</div>
+              <div class="border-t border-white/10 my-0.5 pt-1 px-2 text-[9px] text-zinc-500">SATELLITE CONSTELLATION</div>
               <div class="grid grid-cols-2 gap-1 px-1">
                 {#each [['default', 'Core'], ['stations', 'Stations'], ['weather', 'Weather'], ['gps', 'GPS'], ['starlink', 'Starlink']] as [cid, clabel]}
                   <button
                     on:click={() => switchSatCategory(cid as any)}
-                    class="px-2 py-1 rounded text-[10px] {satCategory === cid ? 'bg-cyan-500/30 text-cyan-200' : 'bg-white/5 text-gray-300 hover:bg-white/10'}"
+                    class="px-2 py-1 rounded text-[10px] {satCategory === cid ? 'bg-white text-zinc-950 font-semibold' : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'}"
                   >
                     {clabel}
                   </button>
                 {/each}
               </div>
             {/if}
-            <button on:click={loadAsteroids} class="px-2.5 py-1.5 rounded-lg hover:bg-purple-500/20 text-left text-purple-200 flex items-center justify-between border-t border-white/10 mt-0.5 pt-1.5">
-              <span class="flex items-center gap-2"><Orbit class="w-3.5 h-3.5 text-purple-400" /> JPL Near-Earth Asteroids</span>
-              {#if showAsteroidsPanel}<span class="text-[9px] text-emerald-400">ON</span>{/if}
+            <button on:click={loadAsteroids} class="px-2.5 py-1.5 rounded-lg hover:bg-zinc-900 text-left text-zinc-200 flex items-center justify-between border-t border-white/10 mt-0.5 pt-1.5">
+              <span class="flex items-center gap-2"><Orbit class="w-3.5 h-3.5 text-zinc-400" /> JPL Near-Earth Asteroids</span>
+              {#if showAsteroidsPanel}<span class="text-[9px] text-white font-semibold">ON</span>{/if}
             </button>
           </div>
         {/if}
@@ -920,9 +920,9 @@
 
       <button
         on:click={() => { showVaultModal = !showVaultModal; if (showVaultModal) refreshVault(); }}
-        class="px-2 py-1 rounded-full bg-white/5 hover:bg-white/10 border border-white/15 text-gray-200 flex items-center gap-1 transition whitespace-nowrap"
+        class="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/10 text-zinc-200 flex items-center gap-1 transition whitespace-nowrap"
       >
-        <HardDrive class="w-3 h-3 text-emerald-400" /> VAULT
+        <HardDrive class="w-3 h-3 text-zinc-300" /> VAULT
       </button>
     </div>
   </header>
@@ -930,29 +930,29 @@
   <!-- LEFT-SIDE INTERACTIVE AI CHAT SIDEBAR -->
   <div class="absolute top-16 bottom-3 left-3 z-20 flex items-start gap-2 pointer-events-none">
     {#if chatOpen}
-      <aside class="w-[375px] h-full rounded-2xl bg-gray-950/95 border border-white/15 shadow-2xl flex flex-col overflow-hidden pointer-events-auto">
+      <aside class="w-[375px] h-full rounded-xl bg-zinc-950/95 border border-white/10 shadow-2xl flex flex-col overflow-hidden pointer-events-auto">
         <div class="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2 text-xs font-mono text-cyan-300">
-            <MessageSquare class="w-4 h-4 shrink-0" />
+          <div class="flex items-center gap-2 text-xs font-semibold tracking-wider text-white">
+            <MessageSquare class="w-4 h-4 shrink-0 text-zinc-300" />
             <span>CHAKRASAT AI</span>
           </div>
           <div class="flex items-center gap-1.5">
             {#if llamaRunning}
-              <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[9px] font-mono" title={llamaModelName}>
+              <span class="px-2 py-0.5 rounded bg-zinc-800 border border-white/15 text-white text-[9px] font-mono" title={llamaModelName}>
                 llama.cpp ON
               </span>
-              <button on:click={stopLlama} class="px-1.5 py-0.5 rounded-full bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-rose-200 text-[9px] font-mono transition" title="Free ~3 GB RAM">
+              <button on:click={stopLlama} class="px-1.5 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-white/15 text-zinc-300 text-[9px] font-mono transition" title="Free ~3 GB RAM">
                 Stop
               </button>
             {:else}
-              <button on:click={bootLlamaServer} disabled={llamaStarting} class="px-2 py-0.5 rounded-full bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-amber-200 text-[9px] font-mono transition">
+              <button on:click={bootLlamaServer} disabled={llamaStarting} class="px-2 py-0.5 rounded bg-white hover:bg-zinc-200 text-zinc-950 font-semibold text-[9px] font-mono transition">
                 {llamaStarting ? 'Starting...' : 'Start llama.cpp'}
               </button>
             {/if}
-            <button on:click={exportGeoJson} class="text-gray-400 hover:text-emerald-300" title="Export GeoJSON">
+            <button on:click={exportGeoJson} class="text-zinc-400 hover:text-white" title="Export GeoJSON">
               <MapPin class="w-3.5 h-3.5" />
             </button>
-            <button on:click={exportReport} class="text-gray-400 hover:text-cyan-300" title="Export Markdown">
+            <button on:click={exportReport} class="text-zinc-400 hover:text-white" title="Export Markdown">
               <FileDown class="w-3.5 h-3.5" />
             </button>
           </div>
@@ -960,26 +960,26 @@
 
         <!-- Active Pin & Live Environment Dossier Strip -->
         {#if reconPin}
-          <div class="px-3.5 py-2 bg-cyan-950/60 border-b border-cyan-500/30 space-y-1 text-[11px] font-mono">
+          <div class="px-3.5 py-2 bg-zinc-900/90 border-b border-white/10 space-y-1 text-[11px] font-mono">
             <div class="flex items-center justify-between gap-2">
-              <span class="text-cyan-200 flex items-center gap-1.5 truncate">
-                <MapPin class="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+              <span class="text-white flex items-center gap-1.5 truncate">
+                <MapPin class="w-3.5 h-3.5 text-zinc-300 shrink-0" />
                 {reconPin.label} ({reconPin.lat.toFixed(3)}°, {reconPin.lon.toFixed(3)}°)
               </span>
               <div class="flex items-center gap-1.5 shrink-0">
-                <button on:click={saveCurrentPin} class="text-emerald-300 hover:text-emerald-200" title="Bookmark AOI">
+                <button on:click={saveCurrentPin} class="text-zinc-300 hover:text-white" title="Bookmark AOI">
                   <Bookmark class="w-3.5 h-3.5" />
                 </button>
-                <button on:click={() => sendChat(`Analyze this pinned place (${reconPin?.lat}, ${reconPin?.lon})`)} disabled={ragLoading} class="px-2 py-0.5 rounded bg-cyan-500 text-gray-950 font-bold text-[10px] hover:bg-cyan-400 disabled:opacity-50">
+                <button on:click={() => sendChat(`Analyze this pinned place (${reconPin?.lat}, ${reconPin?.lon})`)} disabled={ragLoading} class="px-2 py-0.5 rounded bg-white text-zinc-950 font-semibold text-[10px] hover:bg-zinc-200 disabled:opacity-50">
                   Inspect
                 </button>
-                <button on:click={() => { reconPin = null; pinEnv = null; }} class="text-gray-400 hover:text-white">
+                <button on:click={() => { reconPin = null; pinEnv = null; }} class="text-zinc-400 hover:text-white">
                   <X class="w-3 h-3" />
                 </button>
               </div>
             </div>
             {#if reconPin.elevation_m !== null && reconPin.elevation_m !== undefined || pinEnv}
-              <div class="text-[9px] text-cyan-300/80 flex flex-wrap gap-2">
+              <div class="text-[9px] text-zinc-400 flex flex-wrap gap-2">
                 {#if reconPin.elevation_m !== null && reconPin.elevation_m !== undefined}<span>{reconPin.elevation_m}m ASL</span>{/if}
                 {#if pinEnv?.temp_c !== undefined}<span>• {pinEnv.temp_c}°C</span>{/if}
                 {#if pinEnv?.cloud_pct !== undefined}<span>• Cloud {pinEnv.cloud_pct}%</span>{/if}
@@ -996,19 +996,19 @@
             <div class="flex flex-col gap-1.5 min-w-0 w-full {msg.role === 'user' ? 'items-end' : 'items-start'}">
               <div
                 class="max-w-[92%] min-w-0 rounded-xl px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere] {msg.role === 'user'
-                  ? 'bg-cyan-500/20 border border-cyan-400/40 text-cyan-50'
-                  : 'bg-white/5 border border-white/10 text-gray-200 font-mono text-[11px]'}"
+                  ? 'bg-zinc-800 border border-white/15 text-white'
+                  : 'bg-zinc-900/90 border border-white/10 text-zinc-200 font-mono text-[11px]'}"
               >
                 {#if msg.imageB64}
-                  <img src={msg.imageB64} alt="High-Res Satellite View" class="w-full h-36 object-cover rounded-lg mb-2 border border-white/15" />
+                  <img src={msg.imageB64} alt="High-Res Satellite View" class="w-full h-36 object-cover rounded-lg mb-2 border border-white/10" />
                 {/if}
                 {msg.text}
               </div>
               {#if msg.coords || msg.aiStatus}
-                <div class="flex items-center gap-2 text-[9px] font-mono text-gray-500">
+                <div class="flex items-center gap-2 text-[9px] font-mono text-zinc-500">
                   {#if msg.coords}<span>@ {msg.coords}</span>{/if}
                   {#if msg.aiStatus === 'live_llama_cpp'}
-                    <span class="text-emerald-400">• LIVE llama.cpp</span>
+                    <span class="text-zinc-300">• llama.cpp</span>
                   {/if}
                 </div>
               {/if}
@@ -1016,20 +1016,20 @@
           {/each}
 
           {#if ragLoading}
-            <div class="text-[11px] font-mono text-cyan-400 animate-pulse">Analyzing satellite telemetry & imagery...</div>
+            <div class="text-[11px] font-mono text-zinc-400 animate-pulse">Analyzing satellite telemetry & imagery...</div>
           {/if}
         </div>
 
         <!-- Chat Input Bar -->
-        <form on:submit|preventDefault={() => sendChat()} class="p-3 border-t border-white/10 bg-black/40 flex items-center gap-2">
+        <form on:submit|preventDefault={() => sendChat()} class="p-3 border-t border-white/10 bg-zinc-950 flex items-center gap-2">
           <input
             bind:this={inputRef}
             bind:value={chatInput}
             type="text"
             placeholder="Ask about pinned spot or 'Fly to Tokyo & scan'..."
-            class="flex-1 bg-gray-900/90 border border-white/15 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-400 focus:outline-none focus:border-cyan-400"
+            class="flex-1 bg-zinc-900 border border-white/10 rounded-lg px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/30"
           />
-          <button type="submit" disabled={ragLoading} class="p-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-gray-950 transition disabled:opacity-50">
+          <button type="submit" disabled={ragLoading} class="p-2 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 transition disabled:opacity-50">
             <Send class="w-4 h-4" />
           </button>
         </form>
@@ -1038,7 +1038,7 @@
 
     <button
       on:click={() => (chatOpen = !chatOpen)}
-      class="pointer-events-auto mt-2 p-2 rounded-xl bg-gray-950/95 border border-white/15 text-gray-300 hover:text-white shadow-xl"
+      class="pointer-events-auto mt-2 p-2 rounded-lg bg-zinc-950/95 border border-white/10 text-zinc-400 hover:text-white shadow-xl"
       title={chatOpen ? 'Collapse AI Chat' : 'Open AI Chat'}
     >
       {#if chatOpen}<ChevronLeft class="w-4 h-4" />{:else}<ChevronRight class="w-4 h-4" />{/if}
@@ -1047,9 +1047,9 @@
 
   <!-- ENHANCE / SCAN TELEMETRY BADGE -->
   {#if enhanceStats}
-    <div class="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 rounded-full bg-gray-950/95 border border-cyan-400/40 px-4 py-1 text-[10px] font-mono text-cyan-200 flex items-center gap-2 shadow-xl">
+    <div class="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 rounded-full bg-zinc-950/95 border border-white/15 px-4 py-1 text-[10px] font-mono text-zinc-200 flex items-center gap-2 shadow-xl">
       <span>{enhanceStats}</span>
-      <button on:click={clearOverlayAndScan} class="text-gray-400 hover:text-white"><X class="w-3 h-3" /></button>
+      <button on:click={clearOverlayAndScan} class="text-zinc-400 hover:text-white"><X class="w-3 h-3" /></button>
     </div>
   {/if}
 
@@ -1064,19 +1064,19 @@
 
   <!-- FLOATING JPL NEAR-EARTH ASTEROIDS PANEL -->
   {#if showAsteroidsPanel}
-    <div class="absolute top-16 right-3 z-20 w-[340px] rounded-2xl bg-gray-950/95 border border-purple-400/40 p-3 shadow-2xl space-y-2">
-      <div class="flex items-center justify-between text-[10px] font-mono text-purple-300">
+    <div class="absolute top-16 right-3 z-20 w-[340px] rounded-xl bg-zinc-950/95 border border-white/15 p-3 shadow-2xl space-y-2">
+      <div class="flex items-center justify-between text-[10px] font-mono text-zinc-300">
         <span>JPL NEAR-EARTH ASTEROIDS ({asteroidsList.length})</span>
-        <button on:click={() => (showAsteroidsPanel = false)} class="text-gray-400 hover:text-white"><X class="w-3.5 h-3.5" /></button>
+        <button on:click={() => (showAsteroidsPanel = false)} class="text-zinc-400 hover:text-white"><X class="w-3.5 h-3.5" /></button>
       </div>
       <div class="max-h-56 overflow-y-auto space-y-1.5 text-[10px] font-mono">
         {#if asteroidsList.length === 0}
-          <div class="text-gray-400">Loading JPL Close-Approach data...</div>
+          <div class="text-zinc-400">Loading JPL Close-Approach data...</div>
         {:else}
           {#each asteroidsList as ast}
-            <div class="p-2 rounded-lg bg-white/5 border border-white/10 flex flex-col gap-0.5">
-              <div class="text-white font-bold truncate">{ast.name}</div>
-              <div class="text-purple-300">{ast.date} • {ast.dist_ld} LD • {ast.v_km_s} km/s</div>
+            <div class="p-2 rounded-lg bg-zinc-900 border border-white/10 flex flex-col gap-0.5">
+              <div class="text-white font-semibold truncate">{ast.name}</div>
+              <div class="text-zinc-400">{ast.date} • {ast.dist_ld} LD • {ast.v_km_s} km/s</div>
             </div>
           {/each}
         {/if}
@@ -1086,14 +1086,14 @@
 
   <!-- FLOATING TARGETS / K-MEANS PANEL -->
   {#if discoverySegments.length > 0 || detectedTargets.length > 0}
-    <div class="absolute bottom-4 right-3 z-20 w-[300px] rounded-2xl bg-gray-950/95 border border-white/15 p-3 shadow-2xl space-y-2.5">
-      <div class="flex items-center justify-between text-[10px] font-mono text-rose-300">
+    <div class="absolute bottom-4 right-3 z-20 w-[300px] rounded-xl bg-zinc-950/95 border border-white/15 p-3 shadow-2xl space-y-2.5">
+      <div class="flex items-center justify-between text-[10px] font-mono text-zinc-200">
         <span>DETECTED TARGETS ({detectedTargets.length})</span>
         <div class="flex items-center gap-2">
-          <button on:click={exportGeoJson} class="text-emerald-400 hover:text-emerald-300" title="Export GeoJSON">
+          <button on:click={exportGeoJson} class="text-zinc-300 hover:text-white" title="Export GeoJSON">
             <FileDown class="w-3.5 h-3.5" />
           </button>
-          <button on:click={clearOverlayAndScan} class="text-gray-400 hover:text-white">
+          <button on:click={clearOverlayAndScan} class="text-zinc-400 hover:text-white">
             <X class="w-3.5 h-3.5" />
           </button>
         </div>
@@ -1101,9 +1101,9 @@
       {#if discoverySegments.length}
         <div class="space-y-1 border-b border-white/10 pb-2">
           {#each discoverySegments as seg}
-            <div class="flex justify-between text-[10px] font-mono text-gray-300">
+            <div class="flex justify-between text-[10px] font-mono text-zinc-300">
               <span>{seg.label}</span>
-              <span class="text-purple-300 font-bold">{seg.pct}%</span>
+              <span class="text-white font-semibold">{seg.pct}%</span>
             </div>
           {/each}
         </div>
@@ -1112,10 +1112,10 @@
         {#each detectedTargets as t}
           <button
             on:click={() => globeRef?.flyToTarget(t.lat, t.lon, activePlanet === 'earth' ? 14.5 : 5.5, 45)}
-            class="w-full text-left px-2 py-1 rounded bg-white/5 hover:bg-white/10 text-[10px] font-mono text-gray-200 flex justify-between"
+            class="w-full text-left px-2 py-1 rounded bg-zinc-900 hover:bg-zinc-800 text-[10px] font-mono text-zinc-200 flex justify-between"
           >
             <span class="truncate mr-2">{t.label}</span>
-            <span class="text-cyan-400 shrink-0">{t.lat.toFixed(3)}°, {t.lon.toFixed(3)}°</span>
+            <span class="text-zinc-400 shrink-0">{t.lat.toFixed(3)}°, {t.lon.toFixed(3)}°</span>
           </button>
         {/each}
       </div>
@@ -1124,31 +1124,31 @@
 
   <!-- CTRL+K GLOBAL SEARCH & BOOKMARKS PALETTE -->
   {#if searchOpen}
-    <div class="absolute inset-0 bg-black/70 z-40 flex items-start justify-center pt-20 p-4">
-      <div class="w-full max-w-lg rounded-2xl bg-gray-950 border border-cyan-400/35 p-4 space-y-3 shadow-2xl">
+    <div class="absolute inset-0 bg-black/75 z-40 flex items-start justify-center pt-20 p-4">
+      <div class="w-full max-w-lg rounded-xl bg-zinc-950 border border-white/15 p-4 space-y-3 shadow-2xl">
         <form on:submit|preventDefault={runGlobalSearch} class="flex items-center gap-2 border-b border-white/10 pb-3">
-          <Search class="w-4 h-4 text-cyan-400 shrink-0" />
+          <Search class="w-4 h-4 text-zinc-300 shrink-0" />
           <input
             bind:this={searchInputRef}
             bind:value={searchQuery}
             on:input={runGlobalSearch}
             type="text"
             placeholder="Search any Earth city, crater (Jezero, Caloris), or lat,lon..."
-            class="flex-1 bg-transparent text-xs font-mono text-white placeholder-gray-400 focus:outline-none"
+            class="flex-1 bg-transparent text-xs font-mono text-white placeholder-zinc-500 focus:outline-none"
           />
-          <button type="button" on:click={() => (searchOpen = false)} class="text-gray-400 hover:text-white"><X class="w-4 h-4" /></button>
+          <button type="button" on:click={() => (searchOpen = false)} class="text-zinc-400 hover:text-white"><X class="w-4 h-4" /></button>
         </form>
 
         {#if searchLoading}
-          <div class="text-[10px] font-mono text-cyan-400">Searching Nominatim...</div>
+          <div class="text-[10px] font-mono text-zinc-400">Searching Nominatim...</div>
         {/if}
 
         {#if searchResults.length}
           <div class="max-h-48 overflow-y-auto space-y-1">
             {#each searchResults as hit}
-              <button on:click={() => jumpToSearchHit(hit)} class="w-full text-left px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-cyan-500/20 text-xs font-mono text-gray-200 flex items-center justify-between gap-2">
+              <button on:click={() => jumpToSearchHit(hit)} class="w-full text-left px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-xs font-mono text-zinc-200 flex items-center justify-between gap-2">
                 <span class="truncate">{hit.label}</span>
-                <span class="text-[10px] text-cyan-400 shrink-0">{hit.lat.toFixed(2)}°, {hit.lon.toFixed(2)}°</span>
+                <span class="text-[10px] text-zinc-400 shrink-0">{hit.lat.toFixed(2)}°, {hit.lon.toFixed(2)}°</span>
               </button>
             {/each}
           </div>
@@ -1156,14 +1156,14 @@
 
         {#if bookmarks.length}
           <div class="border-t border-white/10 pt-2 space-y-1">
-            <div class="text-[10px] font-mono text-emerald-300">SAVED BOOKMARKS ({bookmarks.length})</div>
+            <div class="text-[10px] font-mono text-zinc-400">SAVED BOOKMARKS ({bookmarks.length})</div>
             <div class="max-h-36 overflow-y-auto space-y-1">
               {#each bookmarks as bm}
-                <div class="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-white/5 text-[11px] font-mono">
-                  <button on:click={() => jumpToSearchHit({ label: bm.label, lat: bm.lat, lon: bm.lon, planet: bm.planet as PlanetId, zoom: bm.zoom })} class="flex-1 text-left text-gray-200 hover:text-emerald-300 truncate">
-                    📌 {bm.label} ({bm.planet.toUpperCase()})
+                <div class="flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-zinc-900 text-[11px] font-mono">
+                  <button on:click={() => jumpToSearchHit({ label: bm.label, lat: bm.lat, lon: bm.lon, planet: bm.planet as PlanetId, zoom: bm.zoom })} class="flex-1 text-left text-zinc-200 hover:text-white truncate">
+                    {bm.label} ({bm.planet.toUpperCase()})
                   </button>
-                  <button on:click={() => removeBookmark(bm.id)} class="text-gray-500 hover:text-rose-400"><Trash2 class="w-3 h-3" /></button>
+                  <button on:click={() => removeBookmark(bm.id)} class="text-zinc-500 hover:text-white"><Trash2 class="w-3 h-3" /></button>
                 </div>
               {/each}
             </div>
@@ -1176,29 +1176,29 @@
   <!-- HUGGING FACE MODEL VAULT MODAL -->
   {#if showVaultModal}
     <div class="absolute inset-0 bg-black/75 z-30 flex items-center justify-center p-4">
-      <div class="w-full max-w-md rounded-2xl bg-gray-950 border border-white/15 p-5 space-y-4 shadow-2xl">
+      <div class="w-full max-w-md rounded-xl bg-zinc-950 border border-white/15 p-5 space-y-4 shadow-2xl">
         <div class="flex items-center justify-between border-b border-white/10 pb-3">
-          <div class="flex items-center gap-2 text-sm font-bold text-white">
+          <div class="flex items-center gap-2 text-sm font-semibold text-white">
             <ChakraLogo size={20} />
-            <span>Hugging Face Model Vault</span>
+            <span>Model Vault</span>
           </div>
-          <button on:click={() => (showVaultModal = false)} class="text-gray-400 hover:text-white"><X class="w-4 h-4" /></button>
+          <button on:click={() => (showVaultModal = false)} class="text-zinc-400 hover:text-white"><X class="w-4 h-4" /></button>
         </div>
 
         <div class="space-y-3">
           {#if vaultModels.length === 0}
-            <div class="text-xs font-mono text-gray-400 p-3 border border-white/10 rounded-xl bg-white/5">Checking local GGUF models...</div>
+            <div class="text-xs font-mono text-zinc-400 p-3 border border-white/10 rounded-lg bg-zinc-900">Checking local GGUF models...</div>
           {/if}
           {#each vaultModels as m}
-            <div class="border border-white/10 rounded-xl p-3 bg-white/5 space-y-2">
+            <div class="border border-white/10 rounded-lg p-3 bg-zinc-900 space-y-2">
               <div class="flex items-start justify-between gap-2">
                 <div>
-                  <div class="text-xs font-bold text-white">{m.name}</div>
-                  <div class="text-[10px] text-cyan-400 font-mono">{m.role}</div>
-                  <div class="text-[10px] text-gray-400 font-mono mt-0.5">{m.repo_id} • {m.size_est}</div>
+                  <div class="text-xs font-semibold text-white">{m.name}</div>
+                  <div class="text-[10px] text-zinc-400 font-mono">{m.role}</div>
+                  <div class="text-[10px] text-zinc-500 font-mono mt-0.5">{m.repo_id} • {m.size_est}</div>
                 </div>
                 {#if m.downloaded}
-                  <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-mono flex items-center gap-1">
+                  <span class="px-2 py-0.5 rounded bg-white text-zinc-950 font-semibold text-[10px] font-mono flex items-center gap-1">
                     <CheckCircle2 class="w-3 h-3" /> READY
                   </span>
                 {/if}
@@ -1207,10 +1207,10 @@
                 <button
                   on:click={() => triggerDownload(m.id)}
                   disabled={downloadingId !== null}
-                  class="w-full py-2 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-gray-950 font-bold text-xs flex items-center justify-center gap-1.5 transition disabled:opacity-50"
+                  class="w-full py-2 px-3 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 font-semibold text-xs flex items-center justify-center gap-1.5 transition disabled:opacity-50"
                 >
                   <Download class="w-3.5 h-3.5" />
-                  {downloadingId === m.id ? 'Downloading...' : '1-Click Download GGUF'}
+                  {downloadingId === m.id ? 'Downloading...' : 'Download GGUF'}
                 </button>
               {/if}
             </div>
@@ -1218,7 +1218,7 @@
         </div>
 
         {#if downloadMessage}
-          <div class="text-[10px] font-mono text-emerald-300 bg-black/60 p-2 rounded-lg border border-white/10 break-words">{downloadMessage}</div>
+          <div class="text-[10px] font-mono text-zinc-300 bg-zinc-900 p-2 rounded-lg border border-white/10 break-words">{downloadMessage}</div>
         {/if}
       </div>
     </div>
