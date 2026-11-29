@@ -805,7 +805,7 @@
     </div>
 
     <!-- TOP RIGHT ACTION PILLS -->
-    <div class="flex items-center gap-1.5 text-[10px] font-mono">
+    <div class="flex items-center gap-1 text-[10px] font-mono shrink-0">
       <button
         on:click={triggerEnhancer}
         disabled={enhanceLoading}
@@ -889,11 +889,11 @@
         <button
           on:click={() => { feedsMenuOpen = !feedsMenuOpen; scanMenuOpen = false; planetMenuOpen = false; }}
           disabled={feedsLoading}
-          class="px-2.5 py-1 rounded-full border transition flex items-center gap-1 {planesActive || quakesActive || auroraActive || showAsteroidsPanel
+          class="px-2 py-1 rounded-full border transition flex items-center gap-1 whitespace-nowrap {planesActive || quakesActive || auroraActive || showAsteroidsPanel
             ? 'bg-emerald-500/25 border-emerald-400 text-emerald-100'
             : 'bg-black/40 border-white/15 text-gray-200 hover:text-white'}"
         >
-          <Radio class="w-3 h-3 text-emerald-400" /> {feedsLoading ? '...' : 'LIVE FEEDS ▾'}
+          <Radio class="w-3 h-3 text-emerald-400" /> {feedsLoading ? '...' : 'LIVE ▾'}
         </button>
 
         {#if feedsMenuOpen}
