@@ -191,14 +191,6 @@ def detect_agent_actions(query: str, cur_planet: str, cur_lat: float, cur_lon: f
 
     if any(w in q for w in ["enhance", "sharpen", "deblur", "zoom in", "clear"]):
         actions.append({"type": "enhance"})
-    if any(w in q for w in ["vessel", "ship", "maritime", "dark fleet", "smuggl"]):
-        actions.append({"type": "spectral_scan", "mode": "vessels"})
-    elif any(w in q for w in ["flood", "water", "submerged", "cyclone"]):
-        actions.append({"type": "spectral_scan", "mode": "flood"})
-    elif any(w in q for w in ["fire", "wildfire", "thermal", "heat", "burn"]):
-        actions.append({"type": "spectral_scan", "mode": "fire"})
-    elif any(w in q for w in ["scan", "detect", "anomaly", "anomalies", "discover", "find", "check"]):
-        actions.append({"type": "ml_discovery"})
 
     return actions, target_planet, target_lat, target_lon
 

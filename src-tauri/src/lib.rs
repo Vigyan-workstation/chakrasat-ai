@@ -213,53 +213,6 @@ async fn enhance_tile(app: tauri::AppHandle, lat: f64, lon: f64, zoom: f64, plan
 }
 
 #[tauri::command]
-async fn run_spectral_scan(app: tauri::AppHandle, lat: f64, lon: f64, zoom: f64, planet: String, mode: String) -> Result<String, String> {
-    validate_planet(&planet)?;
-    validate_coords(lat, lon)?;
-    if !matches!(mode.as_str(), "vessels" | "flood" | "fire") {
-        return Err("Invalid scan mode".to_string());
-    }
-    tauri::async_runtime::spawn_blocking(move || {
-        run_py_script_with_app(Some(&app), vec![
-            "spectral_scanner.py".to_string(),
-            "--lat".to_string(),
-            lat.to_string(),
-            "--lon".to_string(),
-            lon.to_string(),
-            "--zoom".to_string(),
-            zoom.to_string(),
-            "--planet".to_string(),
-            planet,
-            "--mode".to_string(),
-            mode,
-        ])
-    })
-    .await
-    .map_err(|e| format!("Task join error: {}", e))?
-}
-
-#[tauri::command]
-async fn run_ml_discovery(app: tauri::AppHandle, lat: f64, lon: f64, zoom: f64, planet: String) -> Result<String, String> {
-    validate_planet(&planet)?;
-    validate_coords(lat, lon)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        run_py_script_with_app(Some(&app), vec![
-            "ml_discovery.py".to_string(),
-            "--lat".to_string(),
-            lat.to_string(),
-            "--lon".to_string(),
-            lon.to_string(),
-            "--zoom".to_string(),
-            zoom.to_string(),
-            "--planet".to_string(),
-            planet,
-        ])
-    })
-    .await
-    .map_err(|e| format!("Task join error: {}", e))?
-}
-
-#[tauri::command]
 async fn check_llama_status(app: tauri::AppHandle) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         run_py_script_with_app(Some(&app), vec!["llama_manager.py".to_string(), "--action".to_string(), "status".to_string()])
@@ -459,8 +412,6 @@ pub fn run() {
             check_models_status,
             download_hf_model,
             enhance_tile,
-            run_spectral_scan,
-            run_ml_discovery,
             check_llama_status,
             start_llama_server,
             stop_llama_server,

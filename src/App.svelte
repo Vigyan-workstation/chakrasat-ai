@@ -30,21 +30,12 @@
     MapPin,
     Ruler,
     FileDown,
-    Ship,
     ShieldAlert,
-    Droplets,
-    Radar,
-    Scan,
     MessageSquare,
     ChevronLeft,
     ChevronRight,
-    Plane,
-    Activity,
-    Sparkle,
-    Radio,
     Search,
     Bookmark,
-    Sun,
     Trash2,
   } from 'lucide-svelte';
 
@@ -53,8 +44,6 @@
   let activePlanet: PlanetId = 'earth';
   let orreryMode = false;
   let planetMenuOpen = false;
-  let feedsMenuOpen = false;
-  let feedsLoading = false;
 
   const PLANET_LIST: Array<{ id: PlanetId; label: string; tag: string }> = [
     { id: 'earth', label: 'Earth', tag: 'Esri + 3D' },
@@ -69,20 +58,6 @@
     { id: 'io', label: 'Io', tag: 'Volcanic' },
     { id: 'titan', label: 'Titan', tag: 'Cassini' },
   ];
-
-  // Live Earth & Space Feeds
-  let planesActive = false;
-  let livePlanes: any[] = [];
-  let planesTimer: ReturnType<typeof setInterval> | null = null;
-  let quakesActive = false;
-  let liveQuakes: any[] = [];
-  let auroraActive = false;
-  let liveAurora: any[] = [];
-  let showTerminator = false;
-  let eonetEvents: any[] = [];
-  let satCategory: 'default' | 'stations' | 'weather' | 'gps' | 'starlink' = 'default';
-  let asteroidsList: any[] = [];
-  let showAsteroidsPanel = false;
 
   // Layer toggles
   let enableTerrain = true;
@@ -101,12 +76,6 @@
   let reconPin: { lat: number; lon: number; label: string; elevation_m?: number | null } | null = null;
   let pinEnv: { temp_c?: number; cloud_pct?: number; wind_kt?: number; solar_elevation_deg?: number; daylight?: boolean } | null = null;
   let bookmarks: Array<{ id: string; planet: string; lat: number; lon: number; zoom: number; label: string }> = [];
-
-  // Spectral Detection Targets
-  let detectedTargets: Array<{ lat: number; lon: number; label: string }> = [];
-  let activeLens: 'vessels' | 'flood' | 'fire' | 'ml' | null = null;
-  let scanMenuOpen = false;
-  let lensLoading = false;
 
   // Multi-Point Measure Distance mode
   let measureActive = false;
@@ -161,7 +130,6 @@
   let isDraggingEnhance = false;
   let dragStartX = 0;
   let dragStartY = 0;
-  let discoverySegments: Array<{ label: string; pct: number }> = [];
   let vaultModels: any[] = [];
   let downloadingId: string | null = null;
   let downloadMessage = '';
@@ -208,10 +176,7 @@
     return 2 * R * Math.asin(Math.sqrt(x));
   }
 
-  function clearOverlayAndScan() {
-    detectedTargets = [];
-    discoverySegments = [];
-    activeLens = null;
+  function clearOverlay() {
     enhancedActive = false;
     enhanceStats = '';
     enhancedImageB64 = null;
@@ -228,7 +193,7 @@
     measuredKm = null;
     reconPin = null;
     pinEnv = null;
-    clearOverlayAndScan();
+    clearOverlay();
     const first = PRESETS[p][0];
     setTimeout(() => {
       globeRef?.flyToTarget(first.lat, first.lon, p === 'earth' ? 2.85 : 2.3, 22);
@@ -236,8 +201,8 @@
   }
 
   async function handleDropPin(e: CustomEvent<{ lat: number; lon: number; elevation_m?: number | null }>) {
-    if (scanMenuOpen || feedsMenuOpen || planetMenuOpen) {
-      scanMenuOpen = false; feedsMenuOpen = false; planetMenuOpen = false;
+    if (planetMenuOpen) {
+      planetMenuOpen = false;
       return;
     }
     if (ragLoading) return;
@@ -285,7 +250,7 @@
 
   async function triggerEnhancer(targetPlanetOverride?: string) {
     if (enhancedActive && !targetPlanetOverride) {
-      clearOverlayAndScan();
+      clearOverlay();
       return;
     }
     const targetBody = targetPlanetOverride || activePlanet;
@@ -310,7 +275,6 @@
         enhancePanY = 0;
         enhancedViewerOpen = true;
         enhancedActive = true;
-        activeLens = null;
         enhanceStats = `${targetBody.toUpperCase()} Z${res.zoom} • ${res.enhanced_dims} • +${res.gain_pct}%`;
       } else {
         statusError = `Enhance failed: ${res.error}`;
@@ -346,82 +310,12 @@
     a.click();
   }
 
-  async function triggerMlDiscovery() {
-    scanMenuOpen = false;
-    if (activeLens === 'ml') { clearOverlayAndScan(); return; }
-    const cam = globeRef?.getCameraState() || { lat: centerLat, lon: centerLon, zoom: 10 };
-    const tLat = cam.lat;
-    const tLon = cam.lon;
-    lensLoading = true;
-    statusError = '';
-    try {
-      const raw: string = await invoke('run_ml_discovery', {
-        lat: tLat, lon: tLon, zoom: Math.max(4, cam.zoom), planet: activePlanet,
-      });
-      const res = JSON.parse(raw);
-      if (res.status === 'ok') {
-        globeRef?.projectEnhancedOnGlobe(res.overlay_b64, res.coordinates, '#a855f7');
-        activeLens = 'ml';
-        enhancedActive = false;
-        discoverySegments = res.segments || [];
-        detectedTargets = res.anomalies || [];
-        enhanceStats = `ML K-MEANS Z${res.zoom} • ${res.anomaly_count} ANOMALIES`;
-        chatMessages = [
-          ...chatMessages,
-          { role: 'assistant', text: `ML Discovery (Z${res.zoom}): ${res.anomaly_count} spatial anomalies found.`, coords: `${tLat.toFixed(3)}°, ${tLon.toFixed(3)}°` },
-        ];
-      } else {
-        statusError = `ML Discovery failed: ${res.error}`;
-      }
-    } catch (err) {
-      statusError = `ML Discovery failed: ${err}`;
-    } finally {
-      lensLoading = false;
-    }
-  }
-
-  async function triggerSpectralLens(mode: 'vessels' | 'flood' | 'fire') {
-    scanMenuOpen = false;
-    if (activeLens === mode) { clearOverlayAndScan(); return; }
-    const cam = globeRef?.getCameraState() || { lat: centerLat, lon: centerLon, zoom: 12 };
-    const tLat = cam.lat;
-    const tLon = cam.lon;
-    const scanZoom = activePlanet === 'earth' ? Math.max(9, cam.zoom) : Math.max(4, cam.zoom);
-    lensLoading = true;
-    statusError = '';
-    try {
-      const raw: string = await invoke('run_spectral_scan', {
-        lat: tLat, lon: tLon, zoom: scanZoom, planet: activePlanet, mode,
-      });
-      const res = JSON.parse(raw);
-      if (res.status === 'ok') {
-        const borderCol = mode === 'vessels' ? '#f43f5e' : mode === 'flood' ? '#06b6d4' : '#f97316';
-        globeRef?.projectEnhancedOnGlobe(res.overlay_b64, res.coordinates, borderCol);
-        activeLens = mode;
-        enhancedActive = false;
-        discoverySegments = [];
-        detectedTargets = res.detections || [];
-        enhanceStats = `${mode.toUpperCase()} Z${res.zoom} • ${res.detection_count} TARGETS`;
-        chatMessages = [
-          ...chatMessages,
-          { role: 'assistant', text: `${res.summary} (${res.detection_count} targets marked).`, coords: `${tLat.toFixed(4)}°, ${tLon.toFixed(4)}°` },
-        ];
-      } else {
-        statusError = `Scan failed: ${res.error}`;
-      }
-    } catch (err) {
-      statusError = `Scan failed: ${err}`;
-    } finally {
-      lensLoading = false;
-    }
-  }
-
   async function executeAgentActions(actions: Array<any>) {
     if (!actions?.length) return;
     for (const act of actions) {
       if (act.type === 'switch_planet' && act.planet) {
         activePlanet = act.planet;
-        clearOverlayAndScan();
+        clearOverlay();
         await new Promise((r) => setTimeout(r, 300));
       } else if (act.type === 'fly_to') {
         centerLat = act.lat; centerLon = act.lon;
@@ -433,12 +327,6 @@
       } else if (act.type === 'enhance') {
         enhancedActive = false;
         await triggerEnhancer();
-      } else if (act.type === 'spectral_scan' && act.mode) {
-        activeLens = null;
-        await triggerSpectralLens(act.mode);
-      } else if (act.type === 'ml_discovery') {
-        activeLens = null;
-        await triggerMlDiscovery();
       }
     }
   }
@@ -491,87 +379,7 @@
     }
   }
 
-  async function refreshPlanes() {
-    const cam = globeRef?.getCameraState() || { lat: centerLat, lon: centerLon, zoom: 6 };
-    const raw: string = await invoke('fetch_live_feed', { feed: 'planes', lat: cam.lat, lon: cam.lon, extra: null });
-    const res = JSON.parse(raw);
-    if (res.status === 'ok') livePlanes = res.planes || [];
-  }
 
-  async function togglePlanes() {
-    feedsMenuOpen = false;
-    if (planesActive) {
-      planesActive = false;
-      livePlanes = [];
-      if (planesTimer) { clearInterval(planesTimer); planesTimer = null; }
-      return;
-    }
-    feedsLoading = true;
-    try {
-      await refreshPlanes();
-      planesActive = true;
-      planesTimer = setInterval(() => { if (planesActive) refreshPlanes().catch(() => {}); }, 25000);
-    } catch (e) { statusError = `Planes Feed Error: ${e}`; } finally { feedsLoading = false; }
-  }
-
-  async function toggleQuakes() {
-    feedsMenuOpen = false;
-    if (quakesActive) { quakesActive = false; liveQuakes = []; return; }
-    feedsLoading = true;
-    try {
-      const raw: string = await invoke('fetch_live_feed', { feed: 'earthquakes', lat: null, lon: null, extra: null });
-      const res = JSON.parse(raw);
-      if (res.status === 'ok') { liveQuakes = res.earthquakes || []; quakesActive = true; }
-      else statusError = `Quakes Feed Error: ${res.error}`;
-    } catch (e) { statusError = `Quakes Feed Error: ${e}`; } finally { feedsLoading = false; }
-  }
-
-  async function toggleAurora() {
-    feedsMenuOpen = false;
-    if (auroraActive) { auroraActive = false; liveAurora = []; return; }
-    feedsLoading = true;
-    try {
-      const raw: string = await invoke('fetch_live_feed', { feed: 'aurora', lat: null, lon: null, extra: null });
-      const res = JSON.parse(raw);
-      if (res.status === 'ok') { liveAurora = res.aurora || []; auroraActive = true; }
-      else statusError = `Aurora Feed Error: ${res.error}`;
-    } catch (e) { statusError = `Aurora Feed Error: ${e}`; } finally { feedsLoading = false; }
-  }
-
-  async function toggleEonetDisasters() {
-    feedsMenuOpen = false;
-    if (eonetEvents.length) { eonetEvents = []; return; }
-    feedsLoading = true;
-    try {
-      const raw: string = await invoke('fetch_live_feed', { feed: 'eonet', lat: null, lon: null, extra: 'wildfires,volcanoes,severeStorms,seaLakeIce' });
-      const res = JSON.parse(raw);
-      if (res.status === 'ok') eonetEvents = res.events || [];
-      else statusError = `EONET Error: ${res.error}`;
-    } catch (e) { statusError = `EONET Error: ${e}`; } finally { feedsLoading = false; }
-  }
-
-  async function loadAsteroids() {
-    feedsMenuOpen = false;
-    showAsteroidsPanel = !showAsteroidsPanel;
-    if (!showAsteroidsPanel || asteroidsList.length) return;
-    feedsLoading = true;
-    try {
-      const raw: string = await invoke('fetch_live_feed', { feed: 'asteroids', lat: null, lon: null, extra: null });
-      const res = JSON.parse(raw);
-      if (res.status === 'ok') asteroidsList = res.asteroids || [];
-      else statusError = `Asteroids Feed Error: ${res.error}`;
-    } catch (e) { statusError = `Asteroids Feed Error: ${e}`; } finally { feedsLoading = false; }
-  }
-
-  async function switchSatCategory(cat: 'default' | 'stations' | 'weather' | 'gps' | 'starlink') {
-    satCategory = cat;
-    feedsMenuOpen = false;
-    enableOrbits = true;
-    try {
-      const rawTles: string = await invoke('fetch_live_tles', { category: cat });
-      tleList = JSON.parse(rawTles).satellites || [];
-    } catch (e) { statusError = `Satellites Error: ${e}`; }
-  }
 
   async function refreshBookmarks() {
     try {
@@ -639,7 +447,7 @@
 
   function exportGeoJson() {
     const fc = buildGeoJsonCollection({
-      planet: activePlanet, reconPin, detectedTargets, eonetEvents, livePlanes, liveQuakes, measurePoints, bookmarks,
+      planet: activePlanet, reconPin, measurePoints, bookmarks,
     });
     const blob = new Blob([JSON.stringify(fc, null, 2)], { type: 'application/geo+json' });
     const url = URL.createObjectURL(blob);
@@ -652,8 +460,7 @@
 
   function exportReport() {
     const body = chatMessages.map((m) => `### ${m.role.toUpperCase()}\n${m.text}`).join('\n\n');
-    const targetsTxt = detectedTargets.map((t) => `- ${t.label}: ${t.lat}, ${t.lon}`).join('\n');
-    const blob = new Blob([`# ChakraSat AI Mission Transcript\n\n${body}\n\n## Detected Targets\n${targetsTxt}`], { type: 'text/markdown' });
+    const blob = new Blob([`# ChakraSat AI Mission Transcript\n\n${body}`], { type: 'text/markdown' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -743,8 +550,6 @@
     } else if (e.key === 'Escape') {
       searchOpen = false;
       planetMenuOpen = false;
-      feedsMenuOpen = false;
-      scanMenuOpen = false;
       enhancedViewerOpen = false;
     }
   }
@@ -759,14 +564,13 @@
     refreshLlamaStatus();
     refreshBookmarks();
     try {
-      const rawTles: string = await invoke('fetch_live_tles', { category: satCategory });
+      const rawTles: string = await invoke('fetch_live_tles', { category: 'default' });
       tleList = JSON.parse(rawTles).satellites || [];
     } catch (e) { statusError = `TLE Error: ${e}`; }
   });
 
   onDestroy(() => {
     window.removeEventListener('keydown', handleKeydown);
-    if (planesTimer) clearInterval(planesTimer);
   });
 </script>
 
@@ -789,16 +593,10 @@
       {enableOrbits}
       maxSatellites={qualityProfile?.maxSatellites ?? 600}
       {tleList}
-      {livePlanes}
-      {liveQuakes}
-      {liveAurora}
-      {eonetEvents}
       {bookmarks}
-      {showTerminator}
       {reconPin}
       {measureActive}
       {measurePoints}
-      {detectedTargets}
       on:dropPin={handleDropPin}
       on:measureClick={handleMeasureClick}
       on:telemetry={(e) => { cursorLat = e.detail.lat; cursorLon = e.detail.lon; currentZoom = e.detail.zoom; }}
@@ -835,7 +633,7 @@
     <!-- UNIFIED SOLAR SYSTEM & PLANETARY SELECTOR -->
     <div class="flex items-center gap-1.5 shrink-0">
       <button
-        on:click={() => { orreryMode = !orreryMode; planetMenuOpen = false; feedsMenuOpen = false; scanMenuOpen = false; }}
+        on:click={() => { orreryMode = !orreryMode; planetMenuOpen = false; }}
         class="px-3 py-1 rounded-lg border text-[11px] font-medium flex items-center gap-1.5 transition whitespace-nowrap {orreryMode
           ? 'bg-white text-zinc-950 border-white font-semibold'
           : 'bg-zinc-900 hover:bg-zinc-800 border-white/10 text-zinc-300 hover:text-white'}"
@@ -848,13 +646,13 @@
       {#if !orreryMode}
         <div class="relative">
           <button
-            on:click={() => { planetMenuOpen = !planetMenuOpen; feedsMenuOpen = false; scanMenuOpen = false; }}
+            on:click={() => { planetMenuOpen = !planetMenuOpen; }}
             class="px-3 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/15 text-[11px] font-medium text-white flex items-center gap-2 transition whitespace-nowrap"
           >
             <Globe class="w-3.5 h-3.5 text-zinc-300" />
             <span>{PLANET_LIST.find((p) => p.id === activePlanet)?.label || 'Earth'}</span>
             <span class="px-1.5 py-0.2 rounded text-[8px] font-mono {activePlanet === 'earth' ? 'bg-white text-zinc-950 font-semibold' : 'bg-zinc-800 text-zinc-300'}">
-              {activePlanet === 'earth' ? 'LIVE' : 'MOSAIC'}
+              {activePlanet === 'earth' ? '3D' : 'MOSAIC'}
             </span>
             <span class="text-[9px] text-zinc-400">▾</span>
           </button>
@@ -896,42 +694,6 @@
       </button>
       {#if !orreryMode}
 
-      <div class="relative">
-        <button
-          on:click={() => { scanMenuOpen = !scanMenuOpen; feedsMenuOpen = false; planetMenuOpen = false; }}
-          disabled={lensLoading}
-          class="px-2.5 py-1 rounded-lg border transition flex items-center gap-1 whitespace-nowrap {activeLens
-            ? 'bg-white border-white text-zinc-950 font-semibold'
-            : 'bg-zinc-900 hover:bg-zinc-800 border-white/10 text-zinc-200'}"
-        >
-          <Scan class="w-3 h-3" /> {lensLoading ? '...' : activeLens ? `SCAN:${activeLens.toUpperCase()}` : 'SCAN ▾'}
-        </button>
-
-        {#if scanMenuOpen}
-          <div class="absolute right-0 mt-2 w-52 rounded-xl bg-zinc-950/95 border border-white/15 p-1.5 shadow-2xl flex flex-col gap-1 text-[11px] font-mono z-40">
-            <button on:click={triggerMlDiscovery} class="px-2.5 py-2 rounded-lg hover:bg-zinc-900 text-left text-zinc-200 flex items-center gap-2">
-              <Radar class="w-3.5 h-3.5 text-zinc-400" /> Auto ML Anomalies
-            </button>
-            <button on:click={() => triggerSpectralLens('fire')} class="px-2.5 py-2 rounded-lg hover:bg-zinc-900 text-left text-zinc-200 flex items-center gap-2">
-              <Flame class="w-3.5 h-3.5 text-zinc-400" /> {activePlanet === 'earth' ? 'Fire + NASA EONET' : 'Thermal / Albedo'}
-            </button>
-            {#if activePlanet === 'earth'}
-              <button on:click={() => triggerSpectralLens('vessels')} class="px-2.5 py-2 rounded-lg hover:bg-zinc-900 text-left text-zinc-200 flex items-center gap-2">
-                <Ship class="w-3.5 h-3.5 text-zinc-400" /> Ocean Vessels
-              </button>
-              <button on:click={() => triggerSpectralLens('flood')} class="px-2.5 py-2 rounded-lg hover:bg-zinc-900 text-left text-zinc-200 flex items-center gap-2">
-                <Droplets class="w-3.5 h-3.5 text-zinc-400" /> Water / Flood Extent
-              </button>
-            {/if}
-            {#if activeLens || enhancedActive}
-              <button on:click={() => { scanMenuOpen = false; clearOverlayAndScan(); }} class="px-2.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-left text-zinc-300 border-t border-white/10 mt-0.5">
-                ✕ Clear Scan Overlay
-              </button>
-            {/if}
-          </div>
-        {/if}
-      </div>
-
       {#if activePlanet === 'earth'}
         <button
           on:click={() => (enableTerrain = !enableTerrain)}
@@ -962,60 +724,6 @@
       >
         <Ruler class="w-3 h-3" /> {measuredKm !== null ? `${measuredKm}km` : 'DIST'}
       </button>
-
-      <div class="relative">
-        <button
-          on:click={() => { feedsMenuOpen = !feedsMenuOpen; scanMenuOpen = false; planetMenuOpen = false; }}
-          disabled={feedsLoading}
-          class="px-2 py-1 rounded-lg border transition flex items-center gap-1 whitespace-nowrap {planesActive || quakesActive || auroraActive || showTerminator || eonetEvents.length || showAsteroidsPanel
-            ? 'bg-white border-white text-zinc-950 font-semibold'
-            : 'bg-zinc-900 hover:bg-zinc-800 border-white/10 text-zinc-200'}"
-        >
-          <Radio class="w-3 h-3" /> {feedsLoading ? '...' : 'LIVE ▾'}
-        </button>
-
-        {#if feedsMenuOpen}
-          <div class="absolute right-0 mt-2 w-56 rounded-xl bg-zinc-950/95 border border-white/15 p-1.5 shadow-2xl flex flex-col gap-1 text-[11px] font-mono z-40">
-            {#if activePlanet === 'earth'}
-              <button on:click={togglePlanes} class="px-2.5 py-1.5 rounded-lg hover:bg-zinc-900 text-left text-zinc-200 flex items-center justify-between">
-                <span class="flex items-center gap-2"><Plane class="w-3.5 h-3.5 text-zinc-400" /> Live Planes (ADS-B)</span>
-                {#if planesActive}<span class="text-[9px] text-white font-semibold">ON</span>{/if}
-              </button>
-              <button on:click={toggleQuakes} class="px-2.5 py-1.5 rounded-lg hover:bg-zinc-900 text-left text-zinc-200 flex items-center justify-between">
-                <span class="flex items-center gap-2"><Activity class="w-3.5 h-3.5 text-zinc-400" /> USGS Earthquakes</span>
-                {#if quakesActive}<span class="text-[9px] text-white font-semibold">ON</span>{/if}
-              </button>
-              <button on:click={toggleAurora} class="px-2.5 py-1.5 rounded-lg hover:bg-zinc-900 text-left text-zinc-200 flex items-center justify-between">
-                <span class="flex items-center gap-2"><Sparkle class="w-3.5 h-3.5 text-zinc-400" /> NOAA Aurora Oval</span>
-                {#if auroraActive}<span class="text-[9px] text-white font-semibold">ON</span>{/if}
-              </button>
-              <button on:click={() => { showTerminator = !showTerminator; feedsMenuOpen = false; }} class="px-2.5 py-1.5 rounded-lg hover:bg-zinc-900 text-left text-zinc-200 flex items-center justify-between">
-                <span class="flex items-center gap-2"><Sun class="w-3.5 h-3.5 text-zinc-400" /> Solar Terminator</span>
-                {#if showTerminator}<span class="text-[9px] text-white font-semibold">ON</span>{/if}
-              </button>
-              <button on:click={toggleEonetDisasters} class="px-2.5 py-1.5 rounded-lg hover:bg-zinc-900 text-left text-zinc-200 flex items-center justify-between">
-                <span class="flex items-center gap-2"><Flame class="w-3.5 h-3.5 text-zinc-400" /> Volcanoes / Storms / Ice</span>
-                {#if eonetEvents.length}<span class="text-[9px] text-white font-semibold">ON</span>{/if}
-              </button>
-              <div class="border-t border-white/10 my-0.5 pt-1 px-2 text-[9px] text-zinc-500">SATELLITE CONSTELLATION</div>
-              <div class="grid grid-cols-2 gap-1 px-1">
-                {#each [['default', 'Core'], ['stations', 'Stations'], ['weather', 'Weather'], ['gps', 'GPS'], ['starlink', 'Starlink']] as [cid, clabel]}
-                  <button
-                    on:click={() => switchSatCategory(cid as any)}
-                    class="px-2 py-1 rounded text-[10px] {satCategory === cid ? 'bg-white text-zinc-950 font-semibold' : 'bg-zinc-900 text-zinc-300 hover:bg-zinc-800'}"
-                  >
-                    {clabel}
-                  </button>
-                {/each}
-              </div>
-            {/if}
-            <button on:click={loadAsteroids} class="px-2.5 py-1.5 rounded-lg hover:bg-zinc-900 text-left text-zinc-200 flex items-center justify-between border-t border-white/10 mt-0.5 pt-1.5">
-              <span class="flex items-center gap-2"><Orbit class="w-3.5 h-3.5 text-zinc-400" /> JPL Near-Earth Asteroids</span>
-              {#if showAsteroidsPanel}<span class="text-[9px] text-white font-semibold">ON</span>{/if}
-            </button>
-          </div>
-        {/if}
-      </div>
 
       {/if}
 
@@ -1127,7 +835,7 @@
             bind:this={inputRef}
             bind:value={chatInput}
             type="text"
-            placeholder="Ask about pinned spot or 'Fly to Tokyo & scan'..."
+            placeholder="Ask about pinned spot or 'Fly to Tokyo & enhance'..."
             class="flex-1 bg-zinc-900 border border-white/10 rounded-lg px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-white/30"
           />
           <button type="submit" disabled={ragLoading} class="p-2 rounded-lg bg-white hover:bg-zinc-200 text-zinc-950 transition disabled:opacity-50">
@@ -1146,7 +854,7 @@
     </button>
   </div>
 
-  <!-- ENHANCE / SCAN TELEMETRY BADGE -->
+  <!-- ENHANCE TELEMETRY BADGE -->
   {#if enhanceStats}
     <div class="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 rounded-full bg-zinc-950/95 border border-white/15 px-4 py-1 text-[10px] font-mono text-zinc-200 flex items-center gap-2.5 shadow-xl">
       <span>{enhanceStats}</span>
@@ -1155,7 +863,7 @@
           Zoom View
         </button>
       {/if}
-      <button on:click={clearOverlayAndScan} class="text-zinc-400 hover:text-white"><X class="w-3 h-3" /></button>
+      <button on:click={clearOverlay} class="text-zinc-400 hover:text-white"><X class="w-3 h-3" /></button>
     </div>
   {/if}
 
@@ -1165,66 +873,6 @@
       <ShieldAlert class="w-3.5 h-3.5 text-rose-400" />
       <span>{statusError}</span>
       <button on:click={() => (statusError = '')}><X class="w-3.5 h-3.5" /></button>
-    </div>
-  {/if}
-
-  <!-- FLOATING JPL NEAR-EARTH ASTEROIDS PANEL -->
-  {#if showAsteroidsPanel}
-    <div class="absolute top-16 right-3 z-20 w-[340px] rounded-xl bg-zinc-950/95 border border-white/15 p-3 shadow-2xl space-y-2">
-      <div class="flex items-center justify-between text-[10px] font-mono text-zinc-300">
-        <span>JPL NEAR-EARTH ASTEROIDS ({asteroidsList.length})</span>
-        <button on:click={() => (showAsteroidsPanel = false)} class="text-zinc-400 hover:text-white"><X class="w-3.5 h-3.5" /></button>
-      </div>
-      <div class="max-h-56 overflow-y-auto space-y-1.5 text-[10px] font-mono">
-        {#if asteroidsList.length === 0}
-          <div class="text-zinc-400">Loading JPL Close-Approach data...</div>
-        {:else}
-          {#each asteroidsList as ast}
-            <div class="p-2 rounded-lg bg-zinc-900 border border-white/10 flex flex-col gap-0.5">
-              <div class="text-white font-semibold truncate">{ast.name}</div>
-              <div class="text-zinc-400">{ast.date} • {ast.dist_ld} LD • {ast.v_km_s} km/s</div>
-            </div>
-          {/each}
-        {/if}
-      </div>
-    </div>
-  {/if}
-
-  <!-- FLOATING TARGETS / K-MEANS PANEL -->
-  {#if discoverySegments.length > 0 || detectedTargets.length > 0}
-    <div class="absolute bottom-4 right-3 z-20 w-[300px] rounded-xl bg-zinc-950/95 border border-white/15 p-3 shadow-2xl space-y-2.5">
-      <div class="flex items-center justify-between text-[10px] font-mono text-zinc-200">
-        <span>DETECTED TARGETS ({detectedTargets.length})</span>
-        <div class="flex items-center gap-2">
-          <button on:click={exportGeoJson} class="text-zinc-300 hover:text-white" title="Export GeoJSON">
-            <FileDown class="w-3.5 h-3.5" />
-          </button>
-          <button on:click={clearOverlayAndScan} class="text-zinc-400 hover:text-white">
-            <X class="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
-      {#if discoverySegments.length}
-        <div class="space-y-1 border-b border-white/10 pb-2">
-          {#each discoverySegments as seg}
-            <div class="flex justify-between text-[10px] font-mono text-zinc-300">
-              <span>{seg.label}</span>
-              <span class="text-white font-semibold">{seg.pct}%</span>
-            </div>
-          {/each}
-        </div>
-      {/if}
-      <div class="max-h-36 overflow-y-auto space-y-1">
-        {#each detectedTargets as t}
-          <button
-            on:click={() => globeRef?.flyToTarget(t.lat, t.lon, activePlanet === 'earth' ? 14.5 : 5.5, 45)}
-            class="w-full text-left px-2 py-1 rounded bg-zinc-900 hover:bg-zinc-800 text-[10px] font-mono text-zinc-200 flex justify-between"
-          >
-            <span class="truncate mr-2">{t.label}</span>
-            <span class="text-zinc-400 shrink-0">{t.lat.toFixed(3)}°, {t.lon.toFixed(3)}°</span>
-          </button>
-        {/each}
-      </div>
     </div>
   {/if}
 
