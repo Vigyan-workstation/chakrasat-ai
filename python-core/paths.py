@@ -39,5 +39,4 @@ def get_model_search_dirs() -> list[Path]:
     return [
         get_models_dir(),
         Path.home() / ".vigyan" / "models",
-        Path.home() / "ai-workspace" / "llm training" / "local_test",
     ]
