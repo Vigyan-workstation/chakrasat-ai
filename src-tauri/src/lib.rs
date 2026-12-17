@@ -2,7 +2,15 @@ use std::path::PathBuf;
 use std::process::Command;
 use tauri::Manager;
 
-fn resolve_python_core_dir() -> PathBuf {
+fn resolve_python_core_dir(app: Option<&tauri::AppHandle>) -> PathBuf {
+    if let Some(handle) = app {
+        if let Ok(res_dir) = handle.path().resource_dir() {
+            let cand = res_dir.join("python-core");
+            if cand.is_dir() {
+                return cand;
+            }
+        }
+    }
     if let Ok(exe) = std::env::current_exe() {
         let mut cur = exe.parent().map(|p| p.to_path_buf());
         while let Some(d) = cur {
@@ -28,13 +36,34 @@ fn resolve_python_core_dir() -> PathBuf {
     dir.join("python-core")
 }
 
-fn resolve_python_bin(core_dir: &PathBuf) -> String {
+fn resolve_data_dir(app: Option<&tauri::AppHandle>) -> Option<PathBuf> {
+    if let Some(handle) = app {
+        if let Ok(d) = handle.path().app_local_data_dir() {
+            return Some(d);
+        }
+    }
+    None
+}
+
+fn resolve_python_bin(core_dir: &PathBuf, data_dir: Option<&PathBuf>) -> String {
     if cfg!(target_os = "windows") {
+        if let Some(dd) = data_dir {
+            let dd_py = dd.join("venv").join("Scripts").join("python.exe");
+            if dd_py.exists() {
+                return dd_py.to_string_lossy().to_string();
+            }
+        }
         let win_py = core_dir.join(".venv").join("Scripts").join("python.exe");
         if win_py.exists() {
             return win_py.to_string_lossy().to_string();
         }
         return "python".to_string();
+    }
+    if let Some(dd) = data_dir {
+        let dd_py = dd.join("venv/bin/python");
+        if dd_py.exists() {
+            return dd_py.to_string_lossy().to_string();
+        }
     }
     let venv_py = core_dir.join(".venv/bin/python");
     if venv_py.exists() {
@@ -59,12 +88,17 @@ fn validate_coords(lat: f64, lon: f64) -> Result<(), String> {
     Ok(())
 }
 
-fn run_py_script(args: Vec<String>) -> Result<String, String> {
-    let core_dir = resolve_python_core_dir();
-    let py = resolve_python_bin(&core_dir);
-    let output = Command::new(&py)
-        .args(&args)
-        .current_dir(&core_dir)
+fn run_py_script_with_app(app: Option<&tauri::AppHandle>, args: Vec<String>) -> Result<String, String> {
+    let core_dir = resolve_python_core_dir(app);
+    let data_dir = resolve_data_dir(app);
+    let py = resolve_python_bin(&core_dir, data_dir.as_ref());
+    let mut cmd = Command::new(&py);
+    cmd.args(&args).current_dir(&core_dir);
+    if let Some(dd) = &data_dir {
+        let _ = std::fs::create_dir_all(dd);
+        cmd.env("CHAKRASAT_DATA_DIR", dd);
+    }
+    let output = cmd
         .output()
         .map_err(|e| format!("Failed to invoke python ({}): {}", py, e))?;
 
@@ -82,6 +116,7 @@ fn run_py_script(args: Vec<String>) -> Result<String, String> {
 
 #[tauri::command]
 async fn run_map_rag(
+    app: tauri::AppHandle,
     lat: f64,
     lon: f64,
     planet: String,
@@ -108,14 +143,14 @@ async fn run_map_rag(
         if ingest_only.unwrap_or(false) {
             args.push("--ingest-only".to_string());
         }
-        run_py_script(args)
+        run_py_script_with_app(Some(&app), args)
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
 }
 
 #[tauri::command]
-async fn fetch_live_tles(category: Option<String>) -> Result<String, String> {
+async fn fetch_live_tles(app: tauri::AppHandle, category: Option<String>) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let mut args = vec!["tle_fetcher.py".to_string()];
         if let Some(cat) = category {
@@ -124,25 +159,25 @@ async fn fetch_live_tles(category: Option<String>) -> Result<String, String> {
                 args.push(cat);
             }
         }
-        run_py_script(args)
+        run_py_script_with_app(Some(&app), args)
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
 }
 
 #[tauri::command]
-async fn check_models_status() -> Result<String, String> {
+async fn check_models_status(app: tauri::AppHandle) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        run_py_script(vec!["model_vault.py".to_string(), "--action".to_string(), "status".to_string()])
+        run_py_script_with_app(Some(&app), vec!["model_vault.py".to_string(), "--action".to_string(), "status".to_string()])
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
 }
 
 #[tauri::command]
-async fn download_hf_model(model_key: String) -> Result<String, String> {
+async fn download_hf_model(app: tauri::AppHandle, model_key: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        run_py_script(vec![
+        run_py_script_with_app(Some(&app), vec![
             "model_vault.py".to_string(),
             "--action".to_string(),
             "download".to_string(),
@@ -155,11 +190,11 @@ async fn download_hf_model(model_key: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-async fn enhance_tile(lat: f64, lon: f64, zoom: f64, planet: String, scale: u8) -> Result<String, String> {
+async fn enhance_tile(app: tauri::AppHandle, lat: f64, lon: f64, zoom: f64, planet: String, scale: u8) -> Result<String, String> {
     validate_planet(&planet)?;
     validate_coords(lat, lon)?;
     tauri::async_runtime::spawn_blocking(move || {
-        run_py_script(vec![
+        run_py_script_with_app(Some(&app), vec![
             "enhancer.py".to_string(),
             "--lat".to_string(),
             lat.to_string(),
@@ -178,14 +213,14 @@ async fn enhance_tile(lat: f64, lon: f64, zoom: f64, planet: String, scale: u8) 
 }
 
 #[tauri::command]
-async fn run_spectral_scan(lat: f64, lon: f64, zoom: f64, planet: String, mode: String) -> Result<String, String> {
+async fn run_spectral_scan(app: tauri::AppHandle, lat: f64, lon: f64, zoom: f64, planet: String, mode: String) -> Result<String, String> {
     validate_planet(&planet)?;
     validate_coords(lat, lon)?;
     if !matches!(mode.as_str(), "vessels" | "flood" | "fire") {
         return Err("Invalid scan mode".to_string());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        run_py_script(vec![
+        run_py_script_with_app(Some(&app), vec![
             "spectral_scanner.py".to_string(),
             "--lat".to_string(),
             lat.to_string(),
@@ -204,11 +239,11 @@ async fn run_spectral_scan(lat: f64, lon: f64, zoom: f64, planet: String, mode: 
 }
 
 #[tauri::command]
-async fn run_ml_discovery(lat: f64, lon: f64, zoom: f64, planet: String) -> Result<String, String> {
+async fn run_ml_discovery(app: tauri::AppHandle, lat: f64, lon: f64, zoom: f64, planet: String) -> Result<String, String> {
     validate_planet(&planet)?;
     validate_coords(lat, lon)?;
     tauri::async_runtime::spawn_blocking(move || {
-        run_py_script(vec![
+        run_py_script_with_app(Some(&app), vec![
             "ml_discovery.py".to_string(),
             "--lat".to_string(),
             lat.to_string(),
@@ -225,16 +260,59 @@ async fn run_ml_discovery(lat: f64, lon: f64, zoom: f64, planet: String) -> Resu
 }
 
 #[tauri::command]
-async fn check_llama_status() -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        run_py_script(vec!["llama_manager.py".to_string(), "--action".to_string(), "status".to_string()])
+async fn check_llama_status(app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        run_py_script_with_app(Some(&app), vec!["llama_manager.py".to_string(), "--action".to_string(), "status".to_string()])
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
 }
 
 #[tauri::command]
-async fn start_llama_server(model_path: Option<String>) -> Result<String, String> {
+async fn get_system_profile() -> Result<String, String> {
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+    Ok(serde_json::json!({
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "cpu_cores": cores,
+    })
+    .to_string())
+}
+
+#[tauri::command]
+async fn check_environment(app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        run_py_script_with_app(
+            Some(&app),
+            vec!["setup_env.py".to_string(), "--action".to_string(), "status".to_string()],
+        )
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[tauri::command]
+async fn bootstrap_python_env(app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        run_py_script_with_app(
+            Some(&app),
+            vec!["setup_env.py".to_string(), "--action".to_string(), "bootstrap".to_string()],
+        )
+    })
+    .await
+    .map_err(|e| format!("Task join error: {}", e))?
+}
+
+#[tauri::command]
+async fn start_llama_server(
+    app: tauri::AppHandle,
+    model_path: Option<String>,
+    ctx_size: Option<u32>,
+    threads: Option<u32>,
+    gpu_layers: Option<i32>,
+) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let mut args = vec!["llama_manager.py".to_string(), "--action".to_string(), "start".to_string()];
         if let Some(m) = model_path {
@@ -243,16 +321,28 @@ async fn start_llama_server(model_path: Option<String>) -> Result<String, String
                 args.push(m);
             }
         }
-        run_py_script(args)
+        if let Some(c) = ctx_size {
+            args.push("--ctx-size".to_string());
+            args.push(c.to_string());
+        }
+        if let Some(t) = threads {
+            args.push("--threads".to_string());
+            args.push(t.to_string());
+        }
+        if let Some(ngl) = gpu_layers {
+            args.push("--gpu-layers".to_string());
+            args.push(ngl.to_string());
+        }
+        run_py_script_with_app(Some(&app), args)
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
 }
 
 #[tauri::command]
-async fn stop_llama_server() -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        run_py_script(vec!["llama_manager.py".to_string(), "--action".to_string(), "stop".to_string()])
+async fn stop_llama_server(app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        run_py_script_with_app(Some(&app), vec!["llama_manager.py".to_string(), "--action".to_string(), "stop".to_string()])
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
@@ -260,6 +350,7 @@ async fn stop_llama_server() -> Result<String, String> {
 
 #[tauri::command]
 async fn fetch_live_feed(
+    app: tauri::AppHandle,
     feed: String,
     lat: Option<f64>,
     lon: Option<f64>,
@@ -287,7 +378,7 @@ async fn fetch_live_feed(
                 args.push(ex);
             }
         }
-        run_py_script(args)
+        run_py_script_with_app(Some(&app), args)
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
@@ -295,6 +386,7 @@ async fn fetch_live_feed(
 
 #[tauri::command]
 async fn save_bookmark(
+    app: tauri::AppHandle,
     planet: String,
     lat: f64,
     lon: f64,
@@ -303,7 +395,7 @@ async fn save_bookmark(
     notes: Option<String>,
 ) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        run_py_script(vec![
+        run_py_script_with_app(Some(&app), vec![
             "spatial_store.py".to_string(),
             "--action".to_string(),
             "save".to_string(),
@@ -326,18 +418,18 @@ async fn save_bookmark(
 }
 
 #[tauri::command]
-async fn list_bookmarks() -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        run_py_script(vec!["spatial_store.py".to_string(), "--action".to_string(), "list".to_string()])
+async fn list_bookmarks(app: tauri::AppHandle) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        run_py_script_with_app(Some(&app), vec!["spatial_store.py".to_string(), "--action".to_string(), "list".to_string()])
     })
     .await
     .map_err(|e| format!("Task join error: {}", e))?
 }
 
 #[tauri::command]
-async fn delete_bookmark(id: String) -> Result<String, String> {
+async fn delete_bookmark(app: tauri::AppHandle, id: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        run_py_script(vec![
+        run_py_script_with_app(Some(&app), vec![
             "spatial_store.py".to_string(),
             "--action".to_string(),
             "delete".to_string(),
@@ -359,6 +451,9 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            get_system_profile,
+            check_environment,
+            bootstrap_python_env,
             run_map_rag,
             fetch_live_tles,
             check_models_status,

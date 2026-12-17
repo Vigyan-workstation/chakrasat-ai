@@ -3,7 +3,9 @@
   import * as THREE from 'three';
   import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
   import * as Astronomy from 'astronomy-engine';
+  import type { HardwareProfile } from './hardwareProfile';
 
+  export let qualityProfile: HardwareProfile | null = null;
   const dispatch = createEventDispatcher();
 
   type MappedId = 'earth' | 'moon' | 'mars' | 'mercury' | 'venus' | 'ceres' | 'vesta' | 'europa' | 'ganymede' | 'io' | 'titan';
@@ -152,8 +154,10 @@
     camera = new THREE.PerspectiveCamera(48, container.clientWidth / container.clientHeight, 0.1, 1000);
     camera.position.set(0, 34, 54);
 
-    renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const dpr = qualityProfile ? qualityProfile.dpr : Math.min(window.devicePixelRatio, 2);
+    const antialias = qualityProfile ? qualityProfile.antialias : true;
+    renderer = new THREE.WebGLRenderer({ antialias, powerPreference: qualityProfile?.tier === 'eco' ? 'low-power' : 'high-performance' });
+    renderer.setPixelRatio(dpr);
     renderer.setSize(container.clientWidth, container.clientHeight);
     container.appendChild(renderer.domElement);
 
@@ -168,8 +172,9 @@
     scene.add(sunLight);
 
     // Starfield
+    const starCount = qualityProfile ? qualityProfile.starCount : 1800;
     const starGeo = new THREE.BufferGeometry();
-    const starPts = new Float32Array(1800 * 3);
+    const starPts = new Float32Array(starCount * 3);
     for (let i = 0; i < starPts.length; i++) starPts[i] = (Math.random() - 0.5) * 420;
     starGeo.setAttribute('position', new THREE.BufferAttribute(starPts, 3));
     scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xe2e8f0, size: 0.45, transparent: true, opacity: 0.7 })));
@@ -260,8 +265,14 @@
     renderer.domElement.addEventListener('pointermove', onMove);
     renderer.domElement.addEventListener('click', onClick);
 
+    let lastRenderTs = 0;
     const animate = (now: number) => {
       animId = requestAnimationFrame(animate);
+      if (document.hidden) return;
+      const targetFps = qualityProfile ? qualityProfile.targetFps : 60;
+      const minInterval = 1000 / Math.max(15, targetFps);
+      if (targetFps < 60 && now - lastRenderTs < minInterval) return;
+      lastRenderTs = now;
       const dt = (now - lastFrameTs) / 1000;
       lastFrameTs = now;
       simTimeMs = simSpeedDaysPerSec === 0 ? Date.now() : simTimeMs + dt * simSpeedDaysPerSec * 86400000;

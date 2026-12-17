@@ -12,6 +12,7 @@ import subprocess
 import time
 from pathlib import Path
 import requests
+from paths import get_data_dir, get_model_search_dirs
 
 try:
     import fcntl
@@ -21,15 +22,11 @@ except ImportError:
 LLAMA_HOST = "127.0.0.1"
 LLAMA_PORT = 8080
 LLAMA_BASE_URL = f"http://{LLAMA_HOST}:{LLAMA_PORT}"
-STATE_DIR = Path.home() / ".local" / "share" / "chakrasat-ai"
+STATE_DIR = get_data_dir()
 LOG_PATH = STATE_DIR / "llama-server.log"
 PID_PATH = STATE_DIR / "llama-server.pid"
 
-SEARCH_DIRS = [
-    Path.home() / ".vigyan" / "models",
-    STATE_DIR / "models",
-    Path.home() / "ai-workspace" / "llm training" / "local_test",
-]
+SEARCH_DIRS = get_model_search_dirs()
 
 
 def find_llama_binary() -> str | None:
@@ -95,7 +92,13 @@ def check_health(timeout: float = 1.5) -> dict:
     }
 
 
-def _launch_server_locked(model_path: str | None, wait_sec: int) -> dict:
+def _launch_server_locked(
+    model_path: str | None,
+    wait_sec: int,
+    ctx_size: int = 2048,
+    threads: int | None = None,
+    gpu_layers: int | None = None,
+) -> dict:
     health = check_health(timeout=1.0)
     if health["running"]:
         return {"status": "ok", "already_running": True, **health}
@@ -110,17 +113,22 @@ def _launch_server_locked(model_path: str | None, wait_sec: int) -> dict:
         return {"status": "error", "error": "No .gguf model found on disk. Download one in Vault."}
 
     STATE_DIR.mkdir(parents=True, exist_ok=True)
+    resolved_threads = threads if (threads and threads > 0) else min(8, max(2, (os.cpu_count() or 4) - 1))
+    resolved_ctx = max(512, min(8192, ctx_size))
+
     log_f = open(LOG_PATH, "ab")
     cmd = [
         bin_path,
         "-m", chosen,
         "--host", LLAMA_HOST,
         "--port", str(LLAMA_PORT),
-        "-c", "2048",
-        "-t", str(min(8, max(4, (os.cpu_count() or 4) - 1))),
+        "-c", str(resolved_ctx),
+        "-t", str(resolved_threads),
         "--load-mode", "none",
         "--jinja",
     ]
+    if gpu_layers is not None:
+        cmd.extend(["-ngl", str(gpu_layers)])
     kwargs = {"stdout": log_f, "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL}
     if platform.system() == "Windows":
         kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
@@ -143,13 +151,19 @@ def _launch_server_locked(model_path: str | None, wait_sec: int) -> dict:
     return {"status": "error", "error": f"llama-server timed out after {wait_sec}s. Check {LOG_PATH}."}
 
 
-def start_llama_server(model_path: str | None = None, wait_sec: int = 45) -> dict:
+def start_llama_server(
+    model_path: str | None = None,
+    wait_sec: int = 45,
+    ctx_size: int = 2048,
+    threads: int | None = None,
+    gpu_layers: int | None = None,
+) -> dict:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     if fcntl is not None:
         with open(STATE_DIR / "llama-server.lock", "w") as lock_f:
             fcntl.flock(lock_f, fcntl.LOCK_EX)
-            return _launch_server_locked(model_path, wait_sec)
-    return _launch_server_locked(model_path, wait_sec)
+            return _launch_server_locked(model_path, wait_sec, ctx_size, threads, gpu_layers)
+    return _launch_server_locked(model_path, wait_sec, ctx_size, threads, gpu_layers)
 
 
 def stop_llama_server() -> dict:
@@ -173,6 +187,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--action", choices=["status", "start", "stop"], default="status")
     parser.add_argument("--model", type=str, default=None)
+    parser.add_argument("--ctx-size", type=int, default=2048)
+    parser.add_argument("--threads", type=int, default=0)
+    parser.add_argument("--gpu-layers", type=int, default=None)
     args = parser.parse_args()
 
     if args.action == "status":
@@ -180,4 +197,5 @@ if __name__ == "__main__":
     elif args.action == "stop":
         print(json.dumps(stop_llama_server(), indent=2))
     else:
-        print(json.dumps(start_llama_server(args.model), indent=2))
+        t = args.threads if args.threads > 0 else None
+        print(json.dumps(start_llama_server(args.model, ctx_size=args.ctx_size, threads=t, gpu_layers=args.gpu_layers), indent=2))

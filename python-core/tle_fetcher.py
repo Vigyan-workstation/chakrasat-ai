@@ -8,8 +8,9 @@ import json
 import time
 from pathlib import Path
 import requests
+from paths import get_data_dir
 
-CACHE_DIR = Path.home() / ".local" / "share" / "chakrasat-ai"
+CACHE_DIR = get_data_dir()
 
 TARGETS = {
     "ISS (ZARYA)": 25544,

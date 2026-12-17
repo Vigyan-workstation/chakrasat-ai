@@ -8,8 +8,9 @@ import json
 import os
 from pathlib import Path
 from huggingface_hub import HfApi, hf_hub_download, snapshot_download
+from paths import get_models_dir
 
-MODELS_DIR = Path.home() / ".local" / "share" / "chakrasat-ai" / "models"
+MODELS_DIR = get_models_dir()
 
 PRECONFIGURED_MODELS = {
     "gemma4-e2b": {

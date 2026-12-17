@@ -9,6 +9,7 @@
   export let markers: Array<{ lat: number; lon: number; label: string; color?: string }> = [];
   export let enableTerrain = true;
   export let enableOrbits = true;
+  export let maxSatellites = 600;
   export let tleList: Array<{ name: string; line1: string; line2: string }> = [];
   export let livePlanes: Array<{ callsign: string; lat: number; lon: number; alt_ft: number; speed_kt: number; track: number; type: string }> = [];
   export let liveQuakes: Array<{ lat: number; lon: number; mag: number; depth_km: number; place: string }> = [];
@@ -387,7 +388,7 @@
     }
   }
 
-  $: parsedSats = (tleList || []).flatMap((sat) => {
+  $: parsedSats = (tleList || []).slice(0, maxSatellites).flatMap((sat) => {
     try {
       return [{ name: sat.name, satrec: satellite.twoline2satrec(sat.line1, sat.line2) }];
     } catch {

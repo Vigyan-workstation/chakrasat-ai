@@ -5,7 +5,15 @@
   import SatelliteGlobe from './lib/SatelliteGlobe.svelte';
   import SolarSystemOrrery from './lib/SolarSystemOrrery.svelte';
   import ChakraLogo from './lib/ChakraLogo.svelte';
+  import SetupWizard from './lib/SetupWizard.svelte';
   import { buildGeoJsonCollection } from './lib/geoExport';
+  import {
+    detectHardwareProfile,
+    getSavedQualityMode,
+    saveQualityMode,
+    type HardwareProfile,
+    type QualityMode,
+  } from './lib/hardwareProfile';
   import {
     Mountain,
     Orbit,
@@ -111,6 +119,12 @@
   let searchInputRef: HTMLInputElement;
   let searchResults: Array<{ label: string; short?: string; lat: number; lon: number; planet: PlanetId; zoom?: number }> = [];
   let searchLoading = false;
+
+  // Hardware Profile & First-Run Setup
+  let qualityMode: QualityMode = getSavedQualityMode();
+  let qualityProfile: HardwareProfile | null = null;
+  let setupOpen = false;
+  let envStatus: Record<string, any> | null = null;
 
   // Left-Side Interactive AI Chat Sidebar
   let chatOpen = true;
@@ -679,7 +693,12 @@
     llamaStarting = true;
     statusError = '';
     try {
-      const raw: string = await invoke('start_llama_server', { modelPath: null });
+      const raw: string = await invoke('start_llama_server', {
+        modelPath: null,
+        ctxSize: qualityProfile?.llamaCtx ?? 2048,
+        threads: qualityProfile?.llamaThreads ?? null,
+        gpuLayers: qualityProfile?.llamaGpuLayers ?? null,
+      });
       const res = JSON.parse(raw);
       if (res.status === 'ok') {
         llamaRunning = true;
@@ -688,6 +707,25 @@
         statusError = `llama.cpp Error: ${res.error}`;
       }
     } catch (e) { statusError = `llama.cpp Error: ${e}`; } finally { llamaStarting = false; }
+  }
+
+  async function cycleQualityMode() {
+    const order: QualityMode[] = ['auto', 'eco', 'balanced', 'ultra'];
+    const next = order[(order.indexOf(qualityMode) + 1) % order.length];
+    qualityMode = next;
+    saveQualityMode(next);
+    qualityProfile = await detectHardwareProfile(next);
+    enableTerrain = qualityProfile.enableTerrain;
+  }
+
+  async function refreshEnvironment() {
+    try {
+      const raw: string = await invoke('check_environment');
+      envStatus = JSON.parse(raw);
+      if (envStatus && envStatus.venv_ready === false) {
+        setupOpen = true;
+      }
+    } catch {}
   }
 
   async function stopLlama() {
@@ -713,6 +751,10 @@
 
   onMount(async () => {
     window.addEventListener('keydown', handleKeydown);
+    if (window.innerWidth < 1024) chatOpen = false;
+    qualityProfile = await detectHardwareProfile(qualityMode);
+    if (qualityMode === 'auto') enableTerrain = qualityProfile.enableTerrain;
+    refreshEnvironment();
     refreshVault();
     refreshLlamaStatus();
     refreshBookmarks();
@@ -731,6 +773,7 @@
 <div class="relative h-screen w-screen bg-[#09090b] text-zinc-100 overflow-hidden select-none">
   {#if orreryMode}
     <SolarSystemOrrery
+      {qualityProfile}
       on:selectBody={(e) => {
         orreryMode = false;
         switchPlanet(e.detail.planet);
@@ -744,6 +787,7 @@
       markers={globeMarkers}
       {enableTerrain}
       {enableOrbits}
+      maxSatellites={qualityProfile?.maxSatellites ?? 600}
       {tleList}
       {livePlanes}
       {liveQuakes}
@@ -774,8 +818,8 @@
     <div class="flex items-center gap-2.5 shrink-0">
       <ChakraLogo size={24} />
       <span class="text-xs font-semibold tracking-[0.16em] uppercase text-white">ChakraSat</span>
-      <span class="hidden lg:inline text-[10px] font-mono text-zinc-400 border-l border-white/10 pl-2.5">
-        {cursorLat}°, {cursorLon}° • Z{currentZoom}
+      <span class="hidden lg:inline text-[10px] font-mono tabular-nums text-zinc-400 border-l border-white/10 pl-2.5">
+        {cursorLat}°, {cursorLon}° · Z{currentZoom}
       </span>
       <button
         on:click={() => { searchOpen = true; setTimeout(() => searchInputRef?.focus(), 40); }}
@@ -834,6 +878,13 @@
 
     <!-- TOP RIGHT ACTION PILLS -->
     <div class="flex items-center gap-1 text-[10px] font-mono shrink-0">
+      <button
+        on:click={cycleQualityMode}
+        class="px-2 py-1 rounded-lg border border-white/10 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 transition whitespace-nowrap"
+        title={qualityProfile ? `Hardware Profile: ${qualityProfile.summary} (Click to cycle Auto / Eco / Balanced / Ultra)` : 'Cycle Graphics & AI Quality'}
+      >
+        {qualityMode === 'auto' ? `AUTO:${(qualityProfile?.tier || 'bal').toUpperCase().slice(0, 3)}` : qualityMode.toUpperCase()}
+      </button>
       <button
         on:click={() => triggerEnhancer()}
         disabled={enhanceLoading}
@@ -1340,4 +1391,15 @@
       </div>
     </div>
   {/if}
+
+  <SetupWizard
+    open={setupOpen}
+    {envStatus}
+    on:close={() => (setupOpen = false)}
+    on:ready={async () => {
+      await refreshEnvironment();
+      refreshVault();
+      refreshBookmarks();
+    }}
+  />
 </div>

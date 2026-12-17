@@ -7,8 +7,9 @@ import json
 import uuid
 from pathlib import Path
 import duckdb
+from paths import get_db_path
 
-DB_PATH = Path.home() / ".local" / "share" / "chakrasat-ai" / "chakrasat_spatial.duckdb"
+DB_PATH = get_db_path()
 
 
 def get_conn():

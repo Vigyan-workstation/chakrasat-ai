@@ -13,8 +13,9 @@ from stac_fetcher import search_earth_stac
 from enhancer import enhance_tile_at
 from llama_manager import check_health, find_gguf_models, start_llama_server
 from live_feeds import fetch_asteroids, fetch_horizons, fetch_pin_env
+from paths import get_db_path
 
-DB_PATH = Path.home() / ".local" / "share" / "chakrasat-ai" / "chakrasat_spatial.duckdb"
+DB_PATH = get_db_path()
 LLAMA_SERVER_URL = "http://127.0.0.1:8080/v1/chat/completions"
 
 KNOWN_LOCATIONS = {
