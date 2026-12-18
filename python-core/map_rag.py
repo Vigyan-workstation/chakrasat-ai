@@ -14,6 +14,7 @@ from enhancer import enhance_tile_at
 from llama_manager import check_health, find_gguf_models, start_llama_server
 from live_feeds import fetch_asteroids, fetch_horizons, fetch_pin_env
 from paths import get_db_path
+from llama_manager import get_llama_headers
 
 DB_PATH = get_db_path()
 LLAMA_SERVER_URL = "http://127.0.0.1:8080/v1/chat/completions"
@@ -308,7 +309,7 @@ def run_map_rag(lat: float, lon: float, planet: str, query: str, mode: str = "ge
                     "temperature": 0.25,
                     "chat_template_kwargs": {"enable_thinking": False},
                 }
-                r = requests.post(LLAMA_SERVER_URL, json=payload, timeout=150)
+                r = requests.post(LLAMA_SERVER_URL, json=payload, headers=get_llama_headers(), timeout=150)
                 r.raise_for_status()
                 msg_obj = r.json()["choices"][0]["message"]
                 answer = (msg_obj.get("content") or msg_obj.get("reasoning_content") or "").strip()

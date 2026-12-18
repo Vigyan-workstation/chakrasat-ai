@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import platform
+import secrets
 import shutil
 import signal
 import subprocess
@@ -25,8 +26,33 @@ LLAMA_BASE_URL = f"http://{LLAMA_HOST}:{LLAMA_PORT}"
 STATE_DIR = get_data_dir()
 LOG_PATH = STATE_DIR / "llama-server.log"
 PID_PATH = STATE_DIR / "llama-server.pid"
+KEY_PATH = STATE_DIR / "llama-server.key"
 
 SEARCH_DIRS = get_model_search_dirs()
+
+
+def _get_or_create_api_key() -> str:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    if KEY_PATH.is_file():
+        existing = KEY_PATH.read_text(encoding="utf-8").strip()
+        if existing:
+            return existing
+    token = secrets.token_urlsafe(32)
+    KEY_PATH.write_text(token, encoding="utf-8")
+    if platform.system() != "Windows":
+        try:
+            os.chmod(KEY_PATH, 0o600)
+        except OSError:
+            pass
+    return token
+
+
+def get_llama_headers() -> dict[str, str]:
+    if KEY_PATH.is_file():
+        token = KEY_PATH.read_text(encoding="utf-8").strip()
+        if token:
+            return {"Authorization": f"Bearer {token}"}
+    return {}
 
 
 def find_llama_candidates() -> list[tuple[str, str]]:
@@ -103,12 +129,13 @@ def find_gguf_models() -> list[dict]:
 
 
 def check_health(timeout: float = 1.5) -> dict:
+    headers = get_llama_headers()
     try:
-        r = requests.get(f"{LLAMA_BASE_URL}/health", timeout=timeout)
+        r = requests.get(f"{LLAMA_BASE_URL}/health", headers=headers, timeout=timeout)
         if r.status_code == 200:
             models = []
             try:
-                mr = requests.get(f"{LLAMA_BASE_URL}/v1/models", timeout=timeout)
+                mr = requests.get(f"{LLAMA_BASE_URL}/v1/models", headers=headers, timeout=timeout)
                 if mr.status_code == 200:
                     models = [m.get("id") for m in mr.json().get("data", [])]
             except Exception:
@@ -146,10 +173,11 @@ def _launch_server_locked(
 
     ggufs = find_gguf_models()
     chosen = model_path or (ggufs[0]["path"] if ggufs else None)
-    if not chosen or not Path(chosen).is_file():
-        return {"status": "error", "error": "No .gguf model found on disk. Download one in Vault."}
+    if not chosen or not Path(chosen).is_file() or Path(chosen).suffix.lower() != ".gguf":
+        return {"status": "error", "error": "No valid .gguf model found on disk. Download one in Vault."}
 
     STATE_DIR.mkdir(parents=True, exist_ok=True)
+    api_key = _get_or_create_api_key()
     resolved_threads = threads if (threads and threads > 0) else min(8, max(2, (os.cpu_count() or 4) - 1))
     resolved_ctx = max(512, min(8192, ctx_size))
 
@@ -161,6 +189,7 @@ def _launch_server_locked(
             "-m", chosen,
             "--host", LLAMA_HOST,
             "--port", str(LLAMA_PORT),
+            "--api-key", api_key,
             "-c", str(resolved_ctx),
             "-t", str(resolved_threads),
             "--load-mode", "none",
