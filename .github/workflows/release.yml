@@ -1,8 +1,9 @@
-name: Multi-OS Release Build
+name: Release ChakraSat AI
 
 on:
   push:
-    tags: ['v*']
+    tags:
+      - "v*"
   workflow_dispatch:
 
 permissions:
@@ -14,36 +15,119 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-          - os: macos-latest
+          - platform: macos-latest
             target: aarch64-apple-darwin
-          - os: macos-latest
+          - platform: macos-latest
             target: x86_64-apple-darwin
-    runs-on: ${{ matrix.os }}
+          - platform: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+          - platform: windows-latest
+            target: x86_64-pc-windows-msvc
+
+    runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev
+
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile || bun install
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11"
+
+      - name: Build bundled Python sidecar (chakrasat-core)
+        run: |
+          cd python-core
+          uv sync --frozen --no-dev
+          cd ..
+          uv run --project python-core --with pyinstaller pyinstaller \
+            --noconfirm --clean packaging/chakrasat-core.spec \
+            --distpath src-tauri/resources
+
+      - name: Stage bundled llama-server backends (Vulkan/Metal + CPU fallback)
+        shell: bash
+        run: |
+          mkdir -p src-tauri/resources/llama-backends
+          if [ "${{ matrix.target }}" = "x86_64-unknown-linux-gnu" ]; then
+            mkdir -p src-tauri/resources/llama-backends/vulkan src-tauri/resources/llama-backends/cpu
+            curl -fsSL -o llama-vk.tar.gz "https://github.com/ggml-org/llama.cpp/releases/download/b13435/llama-b13435-bin-ubuntu-vulkan-x64.tar.gz"
+            tar -xzf llama-vk.tar.gz -C src-tauri/resources/llama-backends/vulkan --strip-components=1 || tar -xzf llama-vk.tar.gz -C src-tauri/resources/llama-backends/vulkan
+            curl -fsSL -o llama-cpu.tar.gz "https://github.com/ggml-org/llama.cpp/releases/download/b13435/llama-b13435-bin-ubuntu-x64.tar.gz"
+            tar -xzf llama-cpu.tar.gz -C src-tauri/resources/llama-backends/cpu --strip-components=1 || tar -xzf llama-cpu.tar.gz -C src-tauri/resources/llama-backends/cpu
+            rm -f llama-vk.tar.gz llama-cpu.tar.gz
+            chmod +x src-tauri/resources/llama-backends/vulkan/llama-server src-tauri/resources/llama-backends/cpu/llama-server || true
+          elif [ "${{ matrix.target }}" = "x86_64-pc-windows-msvc" ]; then
+            for pair in "vulkan:llama-b13435-bin-win-vulkan-x64.zip" "cpu:llama-b13435-bin-win-cpu-x64.zip"; do
+              b="${pair%%:*}"; f="${pair##*:}"
+              mkdir -p "src-tauri/resources/llama-backends/$b" tmp_llama
+              curl -fsSL -o llama.zip "https://github.com/ggml-org/llama.cpp/releases/download/b13435/${f}"
+              powershell.exe -NoProfile -Command "Expand-Archive -Force -Path 'llama.zip' -DestinationPath 'tmp_llama'"
+              find tmp_llama -type f -name "llama-server.exe" -exec cp {} "src-tauri/resources/llama-backends/$b/llama-server.exe" \;
+              find tmp_llama -type f -name "*.dll" -exec cp {} "src-tauri/resources/llama-backends/$b/" \;
+              rm -rf llama.zip tmp_llama
+            done
+          elif [ "${{ matrix.target }}" = "aarch64-apple-darwin" ]; then
+            mkdir -p src-tauri/resources/llama-backends/metal
+            curl -fsSL -o llama-metal.tar.gz "https://github.com/ggml-org/llama.cpp/releases/download/b13435/llama-b13435-bin-macos-arm64.tar.gz"
+            tar -xzf llama-metal.tar.gz -C src-tauri/resources/llama-backends/metal --strip-components=1 || tar -xzf llama-metal.tar.gz -C src-tauri/resources/llama-backends/metal
+            rm -f llama-metal.tar.gz
+            chmod +x src-tauri/resources/llama-backends/metal/llama-server || true
+          elif [ "${{ matrix.target }}" = "x86_64-apple-darwin" ]; then
+            mkdir -p src-tauri/resources/llama-backends/cpu
+            curl -fsSL -o llama-cpu.tar.gz "https://github.com/ggml-org/llama.cpp/releases/download/b12411/llama-b12411-bin-macos-x64.tar.gz"
+            tar -xzf llama-cpu.tar.gz -C src-tauri/resources/llama-backends/cpu --strip-components=1 || tar -xzf llama-cpu.tar.gz -C src-tauri/resources/llama-backends/cpu
+            rm -f llama-cpu.tar.gz
+            chmod +x src-tauri/resources/llama-backends/cpu/llama-server || true
+          fi
+
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-      - name: Install Linux dependencies
-        if: matrix.os == 'ubuntu-latest'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-      - name: Install Frontend Dependencies
-        run: bun install --frozen-lockfile
-      - name: Build Tauri Bundle
-        uses: tauri-apps/tauri-action@v0
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: 'ChakraSat AI ${{ github.ref_name }}'
-          releaseBody: 'Sovereign Multi-Planetary Spatial Intelligence & Local AI Workstation (PolyForm Noncommercial 1.0.0)'
+          releaseName: "ChakraSat AI ${{ github.ref_name }}"
+          releaseBody: "Zero-install desktop release with bundled Python spatial core and local AI runtime (Vulkan/Metal + CPU fallback)."
           releaseDraft: false
           prerelease: false
           args: --target ${{ matrix.target }}
+
+  publish-checksums:
+    needs: build-tauri
+    runs-on: ubuntu-22.04
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - name: Generate and upload SHA256SUMS
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dist-assets
+          gh release download "${{ github.ref_name }}" -R "${{ github.repository }}" -D dist-assets --clobber
+          cd dist-assets
+          rm -f SHA256SUMS
+          sha256sum * > SHA256SUMS
+          gh release upload "${{ github.ref_name }}" -R "${{ github.repository }}" SHA256SUMS --clobber

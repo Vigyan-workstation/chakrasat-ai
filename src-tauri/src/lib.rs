@@ -2,6 +2,50 @@ use std::path::PathBuf;
 use std::process::Command;
 use tauri::Manager;
 
+fn resolve_resource_dir(app: Option<&tauri::AppHandle>) -> Option<PathBuf> {
+    if let Some(handle) = app {
+        if let Ok(res_dir) = handle.path().resource_dir() {
+            if res_dir.is_dir() {
+                return Some(res_dir);
+            }
+        }
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let mut cur = exe.parent().map(|p| p.to_path_buf());
+        while let Some(d) = cur {
+            let cand = d.join("resources");
+            if cand.is_dir() {
+                return Some(cand);
+            }
+            cur = d.parent().map(|p| p.to_path_buf());
+        }
+    }
+    if let Some(manifest) = option_env!("CARGO_MANIFEST_DIR") {
+        let cand = PathBuf::from(manifest).join("resources");
+        if cand.is_dir() {
+            return Some(cand);
+        }
+    }
+    None
+}
+
+fn resolve_chakrasat_core_bin(res_dir: Option<&PathBuf>) -> Option<PathBuf> {
+    let bin_name = if cfg!(target_os = "windows") {
+        "chakrasat-core.exe"
+    } else {
+        "chakrasat-core"
+    };
+    if let Some(rd) = res_dir {
+        for sub in ["chakrasat-core", "resources/chakrasat-core"] {
+            let cand = rd.join(sub).join(bin_name);
+            if cand.is_file() {
+                return Some(cand);
+            }
+        }
+    }
+    None
+}
+
 fn resolve_python_core_dir(app: Option<&tauri::AppHandle>) -> PathBuf {
     if let Some(handle) = app {
         if let Ok(res_dir) = handle.path().resource_dir() {
@@ -89,18 +133,28 @@ fn validate_coords(lat: f64, lon: f64) -> Result<(), String> {
 }
 
 fn run_py_script_with_app(app: Option<&tauri::AppHandle>, args: Vec<String>) -> Result<String, String> {
-    let core_dir = resolve_python_core_dir(app);
+    let res_dir = resolve_resource_dir(app);
     let data_dir = resolve_data_dir(app);
-    let py = resolve_python_bin(&core_dir, data_dir.as_ref());
-    let mut cmd = Command::new(&py);
-    cmd.args(&args).current_dir(&core_dir);
+    let mut cmd = if let Some(core_bin) = resolve_chakrasat_core_bin(res_dir.as_ref()) {
+        Command::new(&core_bin)
+    } else {
+        let core_dir = resolve_python_core_dir(app);
+        let py = resolve_python_bin(&core_dir, data_dir.as_ref());
+        let mut c = Command::new(&py);
+        c.current_dir(&core_dir);
+        c
+    };
+    cmd.args(&args);
+    if let Some(rd) = &res_dir {
+        cmd.env("CHAKRASAT_RESOURCE_DIR", rd);
+    }
     if let Some(dd) = &data_dir {
         let _ = std::fs::create_dir_all(dd);
         cmd.env("CHAKRASAT_DATA_DIR", dd);
     }
     let output = cmd
         .output()
-        .map_err(|e| format!("Failed to invoke python ({}): {}", py, e))?;
+        .map_err(|e| format!("Failed to invoke backend: {}", e))?;
 
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).to_string())

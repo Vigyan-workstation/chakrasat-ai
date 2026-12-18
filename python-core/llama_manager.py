@@ -29,23 +29,60 @@ PID_PATH = STATE_DIR / "llama-server.pid"
 SEARCH_DIRS = get_model_search_dirs()
 
 
-def find_llama_binary() -> str | None:
+def find_llama_candidates() -> list[tuple[str, str]]:
     is_win = platform.system() == "Windows"
     names = ["llama-server.exe", "llama-server"] if is_win else ["llama-server"]
-    candidates = []
+    sys_name = platform.system()
+    if sys_name == "Darwin":
+        backend_order = ("metal", "cpu")
+    else:
+        backend_order = ("vulkan", "cpu")
+
+    search_roots: list[Path] = []
+    res_env = os.environ.get("CHAKRASAT_RESOURCE_DIR", "").strip()
+    if res_env:
+        rp = Path(res_env)
+        search_roots.extend([rp / "llama-backends", rp / "resources" / "llama-backends"])
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        search_roots.append(Path(meipass) / "llama-backends")
+    here = Path(__file__).resolve().parent
+    search_roots.append(here.parent / "src-tauri" / "resources" / "llama-backends")
+
+    candidates: list[tuple[str, str]] = []
+    seen_paths: set[str] = set()
+
+    for root in search_roots:
+        for backend in backend_order:
+            for nm in names:
+                cand = root / backend / nm
+                if cand.is_file():
+                    s = str(cand)
+                    if s not in seen_paths:
+                        seen_paths.add(s)
+                        candidates.append((backend, s))
+
     for nm in names:
         w = shutil.which(nm)
-        if w:
-            candidates.append(w)
-    candidates.extend([
+        if w and w not in seen_paths:
+            seen_paths.add(w)
+            candidates.append(("system", w))
+
+    for extra in (
         str(Path.home() / ".local" / "bin" / ("llama-server.exe" if is_win else "llama-server")),
         "/opt/homebrew/bin/llama-server",
         "/usr/local/bin/llama-server",
-    ])
-    for c in candidates:
-        if c and Path(c).is_file():
-            return c
-    return None
+    ):
+        if Path(extra).is_file() and extra not in seen_paths:
+            seen_paths.add(extra)
+            candidates.append(("system", extra))
+
+    return candidates
+
+
+def find_llama_binary() -> str | None:
+    cands = find_llama_candidates()
+    return cands[0][1] if cands else None
 
 
 def find_gguf_models() -> list[dict]:
@@ -103,9 +140,9 @@ def _launch_server_locked(
     if health["running"]:
         return {"status": "ok", "already_running": True, **health}
 
-    bin_path = find_llama_binary()
-    if not bin_path:
-        return {"status": "error", "error": "llama-server binary not found in PATH or ~/.local/bin"}
+    candidates = find_llama_candidates()
+    if not candidates:
+        return {"status": "error", "error": "Bundled llama-server binary not found."}
 
     ggufs = find_gguf_models()
     chosen = model_path or (ggufs[0]["path"] if ggufs else None)
@@ -116,39 +153,62 @@ def _launch_server_locked(
     resolved_threads = threads if (threads and threads > 0) else min(8, max(2, (os.cpu_count() or 4) - 1))
     resolved_ctx = max(512, min(8192, ctx_size))
 
-    log_f = open(LOG_PATH, "ab")
-    cmd = [
-        bin_path,
-        "-m", chosen,
-        "--host", LLAMA_HOST,
-        "--port", str(LLAMA_PORT),
-        "-c", str(resolved_ctx),
-        "-t", str(resolved_threads),
-        "--load-mode", "none",
-        "--jinja",
-    ]
-    if gpu_layers is not None:
-        cmd.extend(["-ngl", str(gpu_layers)])
-    kwargs = {"stdout": log_f, "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL}
-    if platform.system() == "Windows":
-        kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
-    else:
-        kwargs["start_new_session"] = True
+    last_err = "llama-server failed to start"
+    for backend, bin_path in candidates:
+        log_f = open(LOG_PATH, "ab")
+        cmd = [
+            bin_path,
+            "-m", chosen,
+            "--host", LLAMA_HOST,
+            "--port", str(LLAMA_PORT),
+            "-c", str(resolved_ctx),
+            "-t", str(resolved_threads),
+            "--load-mode", "none",
+            "--jinja",
+        ]
+        if backend == "cpu":
+            cmd.extend(["-ngl", "0"])
+        elif gpu_layers is not None:
+            cmd.extend(["-ngl", str(gpu_layers)])
 
-    proc = subprocess.Popen(cmd, **kwargs)
-    log_f.close()
-    PID_PATH.write_text(str(proc.pid))
+        env = os.environ.copy()
+        bin_dir = str(Path(bin_path).parent)
+        if platform.system() == "Linux":
+            env["LD_LIBRARY_PATH"] = f"{bin_dir}:{env.get('LD_LIBRARY_PATH', '')}".rstrip(":")
+        elif platform.system() == "Darwin":
+            env["DYLD_LIBRARY_PATH"] = f"{bin_dir}:{env.get('DYLD_LIBRARY_PATH', '')}".rstrip(":")
+        else:
+            env["PATH"] = f"{bin_dir};{env.get('PATH', '')}"
 
-    deadline = time.time() + wait_sec
-    while time.time() < deadline:
-        if proc.poll() is not None:
-            return {"status": "error", "error": f"llama-server exited with code {proc.returncode}. Check {LOG_PATH}."}
-        h = check_health(timeout=1.0)
-        if h["running"]:
-            return {"status": "ok", "started_model": Path(chosen).name, **h}
-        time.sleep(0.5)
+        kwargs = {"stdout": log_f, "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL, "env": env}
+        if platform.system() == "Windows":
+            kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+        else:
+            kwargs["start_new_session"] = True
 
-    return {"status": "error", "error": f"llama-server timed out after {wait_sec}s. Check {LOG_PATH}."}
+        proc = subprocess.Popen(cmd, **kwargs)
+        log_f.close()
+        PID_PATH.write_text(str(proc.pid))
+
+        deadline = time.time() + wait_sec
+        failed_early = False
+        while time.time() < deadline:
+            if proc.poll() is not None:
+                last_err = f"{backend} llama-server exited with code {proc.returncode}. Check {LOG_PATH}."
+                failed_early = True
+                break
+            h = check_health(timeout=1.0)
+            if h["running"]:
+                return {"status": "ok", "backend": backend, "started_model": Path(chosen).name, **h}
+            time.sleep(0.5)
+        if not failed_early:
+            last_err = f"{backend} llama-server timed out after {wait_sec}s. Check {LOG_PATH}."
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+
+    return {"status": "error", "error": last_err}
 
 
 def start_llama_server(

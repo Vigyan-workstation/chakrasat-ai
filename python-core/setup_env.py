@@ -49,6 +49,13 @@ def _find_uv() -> str | None:
 
 
 def _find_llama_bin() -> str | None:
+    try:
+        from llama_manager import find_llama_binary
+        found = find_llama_binary()
+        if found:
+            return found
+    except Exception:
+        pass
     is_win = platform.system() == "Windows"
     names = ["llama-server.exe", "llama-server"] if is_win else ["llama-server"]
     for nm in names:

@@ -102,11 +102,11 @@
               <Sparkle class="w-3.5 h-3.5 text-zinc-300" /> Local AI (`llama.cpp` + Gemma 4)
             </div>
             <div class="text-[11px] text-zinc-400 font-mono">
-              {envStatus?.llama_server_available ? 'llama-server detected · Manage models in Vault' : 'Optional · Install llama-server or use Vault later'}
+              {envStatus?.llama_server_available ? 'Bundled zero-install llama-server ready · Manage models in Vault' : 'Optional · Manage models in Vault'}
             </div>
           </div>
           <span class="px-2 py-0.5 rounded font-mono text-[10px] border border-zinc-700 text-zinc-300">
-            {envStatus?.llama_server_available ? 'FOUND' : 'OPTIONAL'}
+            {envStatus?.llama_server_available ? 'BUNDLED' : 'OPTIONAL'}
           </span>
         </div>
 

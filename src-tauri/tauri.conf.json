@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "ChakraSat AI",
-  "version": "0.1.0",
+  "version": "9.3.0",
   "identifier": "ai.chakrasat.workstation",
   "build": {
     "frontendDist": "../dist",
@@ -29,9 +29,8 @@
     "active": true,
     "targets": "all",
     "resources": [
-      "../python-core/*.py",
-      "../python-core/pyproject.toml",
-      "../python-core/uv.lock"
+      "resources/chakrasat-core",
+      "resources/llama-backends"
     ],
     "icon": [
       "icons/32x32.png",
